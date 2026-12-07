@@ -6,7 +6,7 @@ catalogue, built around CLIP-family image and text embeddings. The repository ha
 | Part | What it is | Status |
 |---|---|---|
 | **Text-search app** (`app/`) | Type a description such as "black leather boots" and get the closest catalogue photos. FashionCLIP text encoder, Qdrant vector database, FastAPI backend, plain HTML page. | Working locally |
-| **Visual look-alike research** (`src/lookalike/`) | Image-to-image look-alike search with frozen baselines, a leakage-safe evaluation harness, and (planned) LoRA fine-tuning and hybrid search. See `PLAN.md`. | Phases 0-2 done |
+| **Visual look-alike research** (`src/lookalike/`) | Image-to-image look-alike search with frozen baselines, a leakage-safe evaluation harness, hybrid (image + text + BM25) search with Qdrant, and (planned) LoRA fine-tuning. See `PLAN.md`. | Phases 0-3 done |
 
 Data licence: the H&M data is for non-commercial / academic use. No images, thumbnails,
 embeddings or model weights are published in this repository, and the app is meant to run on
@@ -64,7 +64,7 @@ src/lookalike/      research code: data/ (subset, dedupe, splits, relevance), em
 configs/            YAML settings for every script (no hard-coded paths)
 tests/              pytest tests (metrics are checked on small hand-computed examples)
 splits/             product-level train/val/test splits (ids only)
-results/            baseline results CSV
+results/            result CSVs (Phase 2 baselines, Phase 3 hybrid and HNSW)
 PLAN.md             8-phase research plan
 PROGRESS.md         what has been done so far, step by step
 ```
@@ -115,3 +115,76 @@ Raw results: `results/baselines_phase2.csv`. The `attributes` row one-hot encode
 labels the proxy is built from, so it is a reference, not a competitor. Embeddings are from the
 exact model commits pinned in `configs/embed/baselines.yaml` (fp16, default preprocessing).
 Run ids refer to a local MLflow SQLite store that is not committed; the CSV is the record.
+
+## Phase 3: hybrid search and HNSW recall
+
+Run on Kaggle (T4) on 2026-12-07, code at commit `13aa235`. Same subset (18,123 items, checked
+identical to Phase 2), same splits, same metrics and proxy relevance as Phase 2.
+
+**Signals.** `image` = FashionCLIP image vector (the Phase 2 baseline). `text` = FashionCLIP
+*text* vector of the product description `detail_desc` (D20; the 89 items with an empty
+description are skipped by this signal, D26). `bm25` = keyword matching on `detail_desc` (D21).
+Combinations are fused with Reciprocal Rank Fusion, k = 60 (D22). Each signal is ranked exactly,
+so these numbers contain no approximate-search error (D23).
+
+**Seen product types (`test`), 2689 queries**
+
+| System | nDCG@10 [95% CI] | Δ vs image [95% CI] | hit@1 | hit@10 | MLflow run id |
+|---|---|---|---|---|---|
+| image (Phase 2 FashionCLIP) | 0.515 [0.504, 0.525] | | 0.550 | 0.868 | `fc36fe0a6a174ea2b2ff98dc91b8fc8c` |
+| text | 0.585 [0.576, 0.594] | +0.070 [+0.061, +0.079] | 0.510 | 0.877 | `b816d7a82e304c799b75162aa0968607` |
+| bm25 | 0.527 [0.518, 0.537] | +0.012 [+0.004, +0.022] | 0.466 | 0.847 | `04a674f453944aaea981d78df01d1499` |
+| image+text | 0.606 [0.596, 0.615] | +0.091 [+0.084, +0.097] | 0.571 | 0.899 | `7bd8a455f5ce4554b5980a58e00dba68` |
+| image+bm25 | 0.584 [0.575, 0.594] | +0.069 [+0.062, +0.076] | 0.573 | 0.896 | `ff9464d3abc44e11a313650230e2d7ed` |
+| image+text+bm25 | 0.608 [0.599, 0.617] | +0.093 [+0.085, +0.100] | 0.560 | 0.903 | `1b9c3c6125d0440387e46f8f77f6619f` |
+| image+attr_bm25 (circular reference) | 0.797 [0.789, 0.804] | +0.282 [+0.274, +0.289] | 0.869 | 0.981 | `ce4ca45de1e2486ca52cfd4cac2d19b0` |
+
+**Held-out product types (`test_unseen`), 3933 queries**
+
+| System | nDCG@10 [95% CI] | Δ vs image [95% CI] | hit@1 | hit@10 | MLflow run id |
+|---|---|---|---|---|---|
+| image (Phase 2 FashionCLIP) | 0.653 [0.645, 0.659] | | 0.689 | 0.939 | `bd1320e2836d4b44a41f968401151ad0` |
+| text | 0.587 [0.581, 0.593] | −0.065 [−0.071, −0.060] | 0.530 | 0.900 | `e39a2b4f1c134ced8dd8ae92f44612ba` |
+| bm25 | 0.565 [0.559, 0.572] | −0.087 [−0.093, −0.082] | 0.524 | 0.893 | `d925c1c1e5c84441a2f3449f749e6ff7` |
+| image+text | 0.641 [0.635, 0.648] | −0.011 [−0.015, −0.007] | 0.647 | 0.939 | `e8e86b3cd0e84bc3bb7a922cc19b83e8` |
+| image+bm25 | 0.636 [0.629, 0.642] | −0.017 [−0.021, −0.013] | 0.636 | 0.943 | `d658b230649a4998bf50e72fa68c41b4` |
+| image+text+bm25 | 0.629 [0.623, 0.635] | −0.023 [−0.028, −0.019] | 0.629 | 0.934 | `b6c4fbfe26be4d38897d543755a3bcb8` |
+| image+attr_bm25 (circular reference) | 0.881 [0.876, 0.885] | +0.228 [+0.223, +0.234] | 0.960 | 0.997 | `1c75b81f1123487aa078a624f70932da` |
+
+Δ is the paired bootstrap difference in nDCG@10 against image-only (1000 resamples).
+
+**What this shows, and what it does not.**
+- The `image` rows reproduce the Phase 2 FashionCLIP numbers (0.515 and 0.653), so the new
+  pipeline scores the same way as the old one.
+- On seen types, adding the description helps: image+text is +0.091 nDCG@10 over image alone,
+  and the interval is well above zero. Adding BM25 on top changes little.
+- On held-out types, every system that adds text is *worse* than image alone (all intervals
+  below zero). Text is therefore not a uniform improvement.
+- Caution: descriptions often name the garment type ("Jersey top with ..."), and the proxy grades
+  on product type, so part of the text gain on `test` may be the text reading the label rather
+  than seeing the look (D23). Why the effect reverses on held-out types has not been analysed yet.
+  The Phase 4 gold set is the independent check.
+- `image+attr_bm25` uses the same attributes the proxy is built from; it is a ceiling reference,
+  not a competitor.
+
+**HNSW recall vs exact search** (Qdrant server, FashionCLIP image vectors of all 18,123 items,
+m = 16, ef_construct = 100, 1000 random queries, top-10; exact top-10 from FAISS `IndexFlatIP`;
+D24). All 18,123 vectors were HNSW-indexed (`indexed_vectors_count`); build took 13.5 s.
+
+| hnsw_ef | recall@10 [95% CI] | latency p50 / p95 (ms) |
+|---|---|---|
+| exact (Qdrant full scan) | 1.000 | 5.9 / 6.5 |
+| 8 | 0.990 [0.988, 0.992] | 2.7 / 3.2 |
+| 16 | 0.996 [0.994, 0.997] | 2.7 / 3.0 |
+| 32 | 1.000 [0.999, 1.000] | 2.7 / 3.1 |
+| 64 | 1.000 | 3.0 / 3.7 |
+| 128 | 1.000 | 3.3 / 3.8 |
+| 256 | 1.000 | 3.8 / 4.3 |
+
+At this size, HNSW loses almost nothing (recall ≥ 0.99 from ef = 8) and is about twice as fast as
+a full scan. Latency is measured from Python over HTTP on the same Kaggle machine, one query at a
+time. This benchmark is **not logged to MLflow**; `results/hnsw_phase3.csv` is its record. Larger
+collections (100k to 1M vectors) are Phase 6.
+
+Raw results: `results/hybrid_phase3.csv`, `results/hybrid_phase3_paired.csv`,
+`results/hnsw_phase3.csv`.

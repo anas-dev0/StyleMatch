@@ -5,7 +5,8 @@ runs on the H&M data; where something was not measured, this file says so. Decis
 alternatives are in `DECISIONS.md` (D-numbers are referenced below).
 
 Contents: [Phase 0](#phase-0-project-skeleton) · [Phase 1](#phase-1-data-subset-and-leakage-safe-splits) ·
-[Phase 2](#phase-2-frozen-baselines-and-evaluation-harness) · [Text-search app](#text-search-app-side-project) ·
+[Phase 2](#phase-2-frozen-baselines-and-evaluation-harness) ·
+[Phase 3](#phase-3-hybrid-search-and-hnsw-recall) · [Text-search app](#text-search-app-side-project) ·
 [Open items](#open-items)
 
 ---
@@ -111,6 +112,53 @@ tracking group locally fixed that.
 
 ---
 
+## Phase 3: hybrid search and HNSW recall
+
+**Goal.** Find out whether adding the product description (as a dense text vector and as BM25
+keywords) to the image vector improves look-alike search, and whether Qdrant's approximate
+(HNSW) search loses good results compared with exact search.
+
+### What was built
+- `embed/text.py`: FashionCLIP **text** vectors of `detail_desc`, same pinned model as the image
+  vectors (D20).
+- `index/sparse.py`: BM25 written in the repo, checked against the textbook formula (D21).
+- `eval/fusion.py`: Reciprocal Rank Fusion, k = 60 (D22). `eval/run_hybrid.py` evaluates every
+  signal and combination exactly, with the Phase 2 metrics and paired bootstrap (D23).
+- `index/qdrant_store.py`: one collection with named vectors `image`, `text`, sparse `bm25`,
+  payload filters and Qdrant-native RRF. `index/faiss_baseline.py` + `index/hnsw_recall.py`:
+  HNSW recall against exact FAISS (D24).
+
+### Bug found and fixed (D26)
+89 items have no description. Their empty captions all embed to the same vector, so the text
+signal treated them as perfect matches of each other. The text signal now skips them; a test
+reproduces the bug on the old code.
+
+### Run on Kaggle (2026-12-07, commit `13aa235`)
+- The subset was rebuilt and checked identical to Phase 2 (18,123 items, 0 split ids missing).
+- The image-only row reproduces Phase 2 FashionCLIP (nDCG@10 0.515 on `test`, 0.653 on
+  `test_unseen`), so the new pipeline scores the same way as the old one.
+- Problem met: the Qdrant gnu build needs a newer C library than Kaggle has
+  (`GLIBC_2.43 not found`). The static musl build works (D27).
+- One big `%%bash` cell hid which step failed and buffered all output. The run was split into
+  one cell per step, with `python -u`.
+
+### Results (full tables with intervals and run ids in `README.md`)
+- **Seen types:** image+text beats image alone by +0.091 nDCG@10 [0.084, 0.097].
+- **Held-out types:** every text combination is slightly *worse* than image alone (image+text
+  −0.011 [−0.015, −0.007]). Text is not a uniform improvement.
+- The text gain on seen types may partly come from descriptions naming the garment type, which
+  the proxy rewards (D23). Not analysed yet; the gold set (Phase 4) is the independent check.
+- **HNSW:** recall@10 ≥ 0.99 from ef = 8 and 1.000 from ef = 64, at about half the latency of a
+  full scan (18,123 vectors). Not logged to MLflow; the CSV is the record.
+
+### Not done
+- Why text helps on seen types but hurts on held-out types (look at per-type results and the
+  worst queries).
+- HNSW at 100k-1M vectors (Phase 6). Qdrant version not pinned (D27).
+- Phase 3 interview questions in `LEARNING_LOG.md`.
+
+---
+
 ## Text-search app (side project)
 
 **Goal.** A small, finished software project on the same data: type a description, get matching
@@ -179,4 +227,4 @@ catalogue photos. Built separately from the research track so it could be comple
 - Re-read the competition rules for any clause on redistributing derived data (D6).
 - Optional Phase 2 extras: product-level (cluster) bootstrap, text-only baseline.
 - App: small labelled query set to measure text-search quality; try the Docker server mode.
-- Research track: Phase 3 (Qdrant hybrid search for image look-alikes) through Phase 8 per `PLAN.md`.
+- Research track: Phase 4 (gold set) through Phase 8 per `PLAN.md`. Phase 3 is done (see above).

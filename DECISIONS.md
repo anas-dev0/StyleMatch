@@ -220,3 +220,17 @@ each other and became each other's top text matches: a fake signal. BM25 already
 - Drop these items from the subset: changes the splits and makes Phase 2 results incomparable.
 **Not yet done:** the Qdrant collection (`index/qdrant_store.py`) still stores a text vector
 for these items. That only matters for serving (Phase 6).
+
+### D27 [NEW]: on Kaggle, run the Qdrant server from the static (musl) binary
+**What:** The HNSW benchmark (D24) starts a Qdrant server inside the Kaggle notebook from the
+release asset `qdrant-x86_64-unknown-linux-musl.tar.gz`.
+**Why:** On 2026-12-07 the `...-linux-gnu` build crashed at start on Kaggle:
+`GLIBC_2.43 not found`. Kaggle's system C library is older than the one that build needs. The
+musl build is statically linked, so it does not depend on the system library. It started and
+the benchmark ran.
+**Alternatives:**
+- Docker: not available inside a Kaggle notebook.
+- An older gnu release: would work, but it means hunting for a compatible version and is
+  likely to break again.
+**Open:** `releases/latest` is not pinned, so a later run may use another Qdrant version. Pin
+a release tag when the benchmark is rerun (Phase 6).
