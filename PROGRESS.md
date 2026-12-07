@@ -186,6 +186,16 @@ reproduces the bug on the old code.
   `gold/labels/human_rubric_v1_pilot_rushed.csv`; gold results are reported as Claude-judged and
   unverified.
 
+### Gold scoring of all systems (Kaggle, 2026-12-07)
+- The Kaggle session was lost, so the pool was rebuilt from scratch. It matched: same 910
+  candidates and tile sets (checked in code), and three re-drawn sheets (q001, q008, q015)
+  were identical to the ones graded. `gold/pool_v1.csv` is now committed.
+- Results (README "Phase 4"): image+text 0.835 > fashionclip 0.752 > ... > attributes 0.461.
+  The proxy ranked attributes first (0.618) and text well above the image; on the gold set
+  attributes is last and text alone equals the image. image+text vs fashionclip +0.083
+  [0.006, 0.167].
+- Not done: scale to 150 queries; a human check (optional, D32).
+
 ---
 
 ## Text-search app (side project)

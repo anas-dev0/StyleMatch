@@ -241,4 +241,39 @@ The proxy grades a match by catalogue labels (type, colour, pattern). The gold s
   rubric, judges as similar; they are not proof of what shoppers see as similar.
 - **Pilot:** 20 queries, 910 graded candidates (0: 207, 1: 497, 2: 198, 3: 5, unreadable: 3).
 
-System scores on the gold set: TBD (not run yet).
+**Pilot results** (`test` split, 20 queries, top 10; `python -m lookalike.eval.gold`, MLflow
+experiment `phase4_gold`). "Gold" uses Claude's grades; "proxy" is the catalogue-label score on
+the same 20 queries. 95% bootstrap CIs over queries.
+
+| system | gold nDCG@10 [95% CI] | gold precision@10 | proxy nDCG@10 | MLflow run |
+|---|---|---|---|---|
+| image+text | **0.835** [0.776, 0.883] | 0.475 | 0.544 | `46b1b391` |
+| fashionclip | 0.752 [0.650, 0.838] | 0.410 | 0.406 | `8a438e27` |
+| dinov2 | 0.735 [0.652, 0.816] | 0.350 | 0.437 | `b5a68240` |
+| text | 0.730 [0.663, 0.799] | 0.315 | 0.557 | `1ffe6713` |
+| clip | 0.692 [0.586, 0.785] | 0.370 | 0.338 | `ef5bddef` |
+| bm25 | 0.690 [0.596, 0.769] | 0.310 | 0.486 | `610a6f35` |
+| resnet50 | 0.686 [0.605, 0.765] | 0.315 | 0.351 | `b2da1a54` |
+| attributes (circular) | 0.461 [0.353, 0.556] | 0.185 | **0.618** | `f11495b6` |
+
+Paired difference vs FashionCLIP, nDCG@10 (mean [95% CI]):
+
+| system | gold | proxy |
+|---|---|---|
+| image+text | +0.083 [0.006, 0.167] | +0.138 [0.058, 0.219] |
+| text | −0.022 [−0.122, 0.086] | +0.151 [0.051, 0.252] |
+| attributes | −0.291 [−0.429, −0.152] | +0.211 [0.036, 0.368] |
+| clip | −0.060 [−0.114, −0.005] | −0.068 [−0.140, −0.004] |
+
+What it shows:
+- **The proxy is misleading for label-based systems.** It ranks `attributes` first; judged by
+  look it is last. Text alone looks clearly better than the image on the proxy (+0.151) but is
+  no different on the gold set (−0.022, CI across 0), matching the type-name ablation (D28).
+- **Image + text fusion still helps on look** (+0.083), but the interval nearly touches 0.
+- FashionCLIP beats generic CLIP on both scales.
+
+Limits: 20 queries only (wide intervals); one AI judge with no human check (D32); one in 200
+top-10 results is a candidate graded `null` (unreadable close-up) and counts as 0.
+
+Raw results: `results/gold_pilot.csv`, `results/gold_pilot_paired.csv`; pool `gold/pool_v1.csv`;
+labels `gold/labels/claude_rubric_v1_pilot.jsonl`.
