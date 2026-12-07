@@ -254,3 +254,7 @@ can underestimate the label effect. Head words also remove some non-type uses (f
   that carry look information, which would unfairly weaken the text.
 - Judging text on the gold set only: needed anyway (Phase 4), but this ablation is cheap and
   answers a narrower question now.
+**Result (2026-12-07, README):** on `test`, image+text over image fell from +0.091 to +0.035
+nDCG@10 without the type words (about 62% of the gain). The printed word list showed misses
+(briefs, sweatshirt, pyjamas, bikini, polo, tunic, trunks, the "T" of "T-shirt"), so 62% is a
+lower bound. A refined list was not run; the gold set is the better next check.

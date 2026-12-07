@@ -151,9 +151,19 @@ reproduces the bug on the old code.
 - **HNSW:** recall@10 ≥ 0.99 from ef = 8 and 1.000 from ef = 64, at about half the latency of a
   full scan (18,123 vectors). Not logged to MLflow; the CSV is the record.
 
+### Follow-up: type-name ablation (D28)
+- Question: is the text gain on `test` real, or does the text just read the garment type name,
+  which the proxy rewards? 15,940 of 18,123 descriptions name a type.
+- Method: rerun the text signals with the type words removed, paired bootstrap with vs without.
+- Result: image+text over image fell from +0.091 to +0.035 nDCG@10 (about 62% of the gain gone);
+  text alone fell below image. On `test_unseen` the type words mattered much less.
+- Caveat: the word list missed some type words (briefs, sweatshirt, pyjamas, ...), so 62% is a
+  lower bound.
+- Conclusion: most of the measured text gain was the label. Image-only remains the honest
+  default until the gold set says otherwise.
+
 ### Not done
-- Why text helps on seen types but hurts on held-out types (look at per-type results and the
-  worst queries).
+- The 20 worst queries per system (`PLAN.md` section 10) have not been inspected.
 - HNSW at 100k-1M vectors (Phase 6). Qdrant version not pinned (D27).
 - Phase 3 interview questions in `LEARNING_LOG.md`.
 

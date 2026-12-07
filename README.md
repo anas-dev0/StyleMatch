@@ -162,10 +162,48 @@ so these numbers contain no approximate-search error (D23).
   below zero). Text is therefore not a uniform improvement.
 - Caution: descriptions often name the garment type ("Jersey top with ..."), and the proxy grades
   on product type, so part of the text gain on `test` may be the text reading the label rather
-  than seeing the look (D23). Why the effect reverses on held-out types has not been analysed yet.
-  The Phase 4 gold set is the independent check.
+  than seeing the look (D23). The type-name ablation below measures this: about 62% of the gain
+  goes away without the type words. The Phase 4 gold set is the independent check.
 - `image+attr_bm25` uses the same attributes the proxy is built from; it is a ceiling reference,
   not a competitor.
+
+**Type-name ablation: how much of the text gain is the text reading the type name?** (D28)
+The text signals were rerun on descriptions with the garment-type words removed ("Jersey top
+with ..." -> "Jersey with ..."). 15,940 of 18,123 descriptions contained such a word. Same run
+(Kaggle, 2026-12-07, code at `f73cc20`, `configs/eval/hybrid_notype.yaml`).
+
+| System | `test` nDCG@10 [95% CI] | MLflow run id | `test_unseen` nDCG@10 [95% CI] | MLflow run id |
+|---|---|---|---|---|
+| image | 0.515 [0.504, 0.525] | `0ccf35d3941a477091b823b8b50abcc0` | 0.653 [0.645, 0.659] | `66008e65982944d1a0d47f9534e932d0` |
+| text | 0.585 [0.576, 0.594] | `f3b5eb38679140acbed8132fda57064c` | 0.587 [0.581, 0.593] | `67d20b79ac7943d28d60b97e0e902a96` |
+| text, type words removed | 0.469 [0.460, 0.479] | `871a75841ce3448c8a574daa9a84a4a5` | 0.561 [0.554, 0.567] | `4dfca7fec4ec4c888deb21a9a3383a9f` |
+| bm25 | 0.527 [0.518, 0.537] | `2a9321b2d05e411a831671e8801c9a4d` | 0.565 [0.559, 0.572] | `8f0b417dec2b43649ca4bd7d4d2a5690` |
+| bm25, type words removed | 0.459 [0.449, 0.470] | `14ab04ee26b64d2bbe412c8a6ba880f7` | 0.552 [0.546, 0.558] | `614cedcdedb1420b9c99e8e05183a5d2` |
+| image+text | 0.606 [0.596, 0.615] | `e7bc9cea6adb46e9aea00455b2f09b1a` | 0.641 [0.635, 0.648] | `bc575bef95b94e4ab71f56f8fb805095` |
+| image+text, type words removed | 0.550 [0.540, 0.559] | `fa41f90fbb924487ab1bb9eb9febf1e8` | 0.631 [0.625, 0.638] | `e7403b4700dc4b9cb95c5dc929296026` |
+
+Paired nDCG@10 differences [95% CI]:
+
+| Comparison | `test` | `test_unseen` |
+|---|---|---|
+| text without vs with type words | −0.116 [−0.123, −0.109] | −0.026 [−0.030, −0.023] |
+| bm25 without vs with type words | −0.068 [−0.072, −0.064] | −0.013 [−0.015, −0.011] |
+| image+text without vs with type words | −0.056 [−0.061, −0.051] | −0.010 [−0.012, −0.008] |
+| image+text (type words removed) vs image | +0.035 [+0.028, +0.041] | −0.021 [−0.025, −0.017] |
+
+- On `test`, the gain of image+text over image falls from +0.091 to +0.035 when the type words
+  are removed: about 62% of the gain came from the description naming the garment type, which
+  the proxy rewards. Text alone drops below image (0.469 vs 0.515).
+- A smaller gain (+0.035) remains, so the description adds some information the image vector
+  lacks, *as measured by the proxy*.
+- This is a lower bound on the label effect. The word list (D28) misses some type words (for
+  example briefs, sweatshirt, pyjamas, bikini, polo, tunic, trunks, and the "T" left from
+  "T-shirt"), so part of the remaining +0.035 may still be type leakage. It also removes a few
+  look words by accident (cap sleeves, ties, top as a position).
+- On `test_unseen` the type words matter much less, and image alone stays best.
+- No model is trained in Phase 3, so `test` and `test_unseen` are simply two different groups of
+  product types; the difference between them comes from those types, not from learning.
+  The gold set (Phase 4) is still the independent check of what text adds.
 
 **HNSW recall vs exact search** (Qdrant server, FashionCLIP image vectors of all 18,123 items,
 m = 16, ef_construct = 100, 1000 random queries, top-10; exact top-10 from FAISS `IndexFlatIP`;
@@ -187,4 +225,4 @@ time. This benchmark is **not logged to MLflow**; `results/hnsw_phase3.csv` is i
 collections (100k to 1M vectors) are Phase 6.
 
 Raw results: `results/hybrid_phase3.csv`, `results/hybrid_phase3_paired.csv`,
-`results/hnsw_phase3.csv`.
+`results/hybrid_notype.csv`, `results/hybrid_notype_paired.csv`, `results/hnsw_phase3.csv`.
