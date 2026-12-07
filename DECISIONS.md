@@ -350,3 +350,16 @@ definition that still has many multi-item groups.
 almost by construction. The unseen-type split and the gold set are the honest checks.
 **Alternatives:** product_code as the group (teaches colour blindness); a learned temperature
 (one more thing to tune on a small dataset).
+
+### D35 [NEW]: E1 is a negative result; E1b retries with a 10x smaller learning rate
+**What:**
+- E1 (MLflow run `767e69e622a14102a0e35fe6b8a18d5b`): train loss fell from 2.20 to 1.59. Val proxy
+  nDCG@10, however, dropped from 0.474 (frozen) to 0.444 after epoch 1 and only reached 0.457 by
+  epoch 8. Model selection kept epoch 0, so E1's evaluated model is FashionCLIP unchanged; its
+  test rows are not reported as a fine-tuning result.
+- E1b changes one thing, lr 1e-4 to 1e-5. It is still selected on `val` only.
+**Why:** a 24-step smoke run improved val, which points at the size of the updates (forgetting)
+rather than at the data or the code. Changing one setting at a time keeps the cause readable.
+**Alternatives (next if E1b also fails):** treat grade-2 pairs (same type, different colour) as
+weak positives, since SupCon currently treats them as full negatives while graded nDCG gives them
+credit; fewer trainable modules (q/v only); fewer epochs.

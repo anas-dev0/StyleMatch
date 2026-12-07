@@ -1,0 +1,20 @@
+# Phase 5 (E1b): fine-tuned model vs the frozen baselines, on test and test_unseen.
+#   python -m lookalike.eval.run_baselines --config configs/eval/lora_e1b.yaml
+subset_path: data/processed/subset.parquet
+splits_path: splits/splits_v1.csv
+embeddings_root: artifacts/embeddings
+results_path: artifacts/results/lora_e1b.csv
+
+models: [clip, fashionclip, fashionclip_lora_e1b]
+reference_model: fashionclip # the model E1b starts from and must beat
+eval_splits: [test, test_unseen]
+
+seed: 42
+n_boot: 1000
+ks: [1, 5, 10]
+ndcg_k: 10
+map_k: 10
+relevance_threshold: 2
+
+mlflow_tracking_uri: sqlite:///mlflow.db
+mlflow_experiment: phase5_lora

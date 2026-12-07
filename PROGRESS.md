@@ -211,9 +211,34 @@ reproduces the bug on the old code.
 - Tests: hand-computed SupCon value, sampler properties, and a CPU end-to-end smoke test on a tiny
   random CLIP (train, resume, extract; a fresh adapter reproduces the base model exactly).
 
+### E1 result on Kaggle (2026-12-07, MLflow run `767e69e622a14102a0e35fe6b8a18d5b`): negative
+| epoch | train loss | val proxy nDCG@10 |
+|---|---|---|
+| 0 (frozen FashionCLIP) | n/a | **0.4741** |
+| 1 | 2.204 | 0.4436 |
+| 2 | 1.772 | 0.4465 |
+| 3 | 1.691 | 0.4477 |
+| 4 | 1.650 | 0.4531 |
+| 5 | 1.622 | 0.4596 |
+| 6 | 1.594 | 0.4564 |
+| 7 | 1.573 | 0.4566 |
+| 8 | 1.587 | 0.4571 |
+
+- The training loss fell, so the model learned the training task, but no epoch beat the frozen
+  model on val. Epoch 1 lost 0.03, and later epochs recovered only part of it.
+- Model selection therefore kept epoch 0, i.e. an untrained adapter, which is exactly FashionCLIP.
+  The `fashionclip_lora_e1` rows in `lora_e1.csv` are identical to `fashionclip` and are **not**
+  a result of training. Test sets were not used to make this call.
+- The smoke run (24 steps, first 256 val items) improved 0.554 to 0.601, so small updates helped
+  and the full schedule hurt.
+- Likely causes (not yet tested):
+  1. The learning rate of 1e-4 is too high, so the model forgets what it knew.
+  2. SupCon treats a same-type, different-colour item (proxy grade 2) as a full negative, which
+     undoes the ranking that graded nDCG rewards.
+
 ### Not done
-- Kaggle run of E1; test / test_unseen comparison; gold-set check (E1's new top-10 candidates
-  must be judged first, or they count as misses).
+- A follow-up run (lower learning rate and/or grade-2 pairs as weak positives), chosen on val only.
+- Gold-set check, which only makes sense once a fine-tuned model differs from FashionCLIP.
 
 ---
 

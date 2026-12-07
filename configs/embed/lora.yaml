@@ -14,3 +14,8 @@ models:
     revision: 7e3ba62ce16b379a1ab479346b66f192e76f51b7
     kind: clip_lora
     adapter: artifacts/train/e1/best # epoch with the best val proxy nDCG@10
+  fashionclip_lora_e1b:
+    hf_id: patrickjohncyh/fashion-clip
+    revision: 7e3ba62ce16b379a1ab479346b66f192e76f51b7
+    kind: clip_lora
+    adapter: artifacts/train/e1b/best
