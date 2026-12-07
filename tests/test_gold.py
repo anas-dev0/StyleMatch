@@ -25,6 +25,18 @@ def test_gold_grades_refuses_double_grades():
         gold.gold_grades(pool, labels)
 
 
+def test_pool_must_fit_labels():
+    pool = pd.DataFrame({"query_id": [1, 1, 2], "tile": [1, 2, 1], "candidate_id": [10, 11, 10]})
+    ok = pd.DataFrame({"query_id": [1, 1, 2], "tile": [1, 2, 1], "grade": [3, np.nan, 0]})
+    gold.check_pool_matches_labels(pool, ok)
+    short = ok.iloc[:2]  # query 2 missing
+    with pytest.raises(ValueError, match=r"\[2\]"):
+        gold.check_pool_matches_labels(pool, short)
+    grown = pd.concat([pool, pool.iloc[[0]].assign(tile=3, candidate_id=12)])
+    with pytest.raises(ValueError, match=r"\[1\]"):
+        gold.check_pool_matches_labels(grown, ok)
+
+
 def test_score_lists_hand_computed():
     # Query 1: judged grades {a:3, b:0, c:2}; system returns [b, a] (k=2).
     grades = {1: {100: 3.0, 101: 0.0, 102: 2.0}}

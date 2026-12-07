@@ -20,12 +20,15 @@ import pandas as pd
 GRADES = (0, 1, 2, 3)
 
 
-def load_labels(path) -> pd.DataFrame:
-    """query_id, tile, grade from a .jsonl or .csv label file; ungraded rows dropped."""
+def load_labels(path, keep_null: bool = False) -> pd.DataFrame:
+    """query_id, tile, grade from a .jsonl or .csv label file; ungraded rows dropped unless
+    `keep_null` (then grade is float with NaN)."""
     path = Path(path)
     df = pd.read_json(path, lines=True) if path.suffix == ".jsonl" else pd.read_csv(path)
-    df = df.dropna(subset=["grade"])
-    return df.astype({"query_id": int, "tile": int, "grade": int})[["query_id", "tile", "grade"]]
+    df = df[["query_id", "tile", "grade"]].astype({"query_id": int, "tile": int})
+    if keep_null:
+        return df.astype({"grade": float})
+    return df.dropna(subset=["grade"]).astype({"grade": int})
 
 
 def confusion(a, b, labels=GRADES) -> np.ndarray:

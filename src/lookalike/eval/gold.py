@@ -40,6 +40,23 @@ def gold_grades(pool: pd.DataFrame, labels: pd.DataFrame) -> dict[int, dict[int,
     return out
 
 
+def check_pool_matches_labels(pool: pd.DataFrame, labels: pd.DataFrame) -> None:
+    """Labels are keyed by tile number, so they are only valid for the exact pool that drew the
+    sheets. A rebuilt pool must have the same queries and the same tiles per query (labels read
+    with nulls kept). Raises with the first queries that differ."""
+    pool_tiles = pool.groupby("query_id")["tile"].apply(frozenset)
+    label_tiles = labels.groupby("query_id")["tile"].apply(frozenset)
+    bad = [
+        int(q)
+        for q in pool_tiles.index.union(label_tiles.index)
+        if pool_tiles.get(q) != label_tiles.get(q)
+    ]
+    if bad:
+        raise ValueError(
+            f"pool and labels differ for queries {bad[:5]}: labels do not fit this pool"
+        )
+
+
 def score_lists(
     ranked: dict[int, list[int]],
     grades: dict[int, dict[int, float]],
@@ -80,6 +97,7 @@ def main() -> None:
     k, threshold = cfg["depth"], cfg["relevance_threshold"]
 
     pool = pd.read_csv(cfg["pool_path"])
+    check_pool_matches_labels(pool, load_labels(cfg["labels_path"], keep_null=True))
     grades = gold_grades(pool, load_labels(cfg["labels_path"]))
     items, rankings = compute_rankings(cfg)
     article_ids = items["article_id"].to_numpy()
