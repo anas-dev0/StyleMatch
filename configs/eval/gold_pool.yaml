@@ -1,0 +1,58 @@
+# Gold set, step 1: candidate pool and contact sheets (DECISIONS.md D29-D30).
+# Paths are for Kaggle; run from the repo root.
+#
+#   python -m lookalike.eval.pooling --config configs/eval/gold_pool.yaml
+#   python -m lookalike.labeling.contact_sheets --config configs/eval/gold_pool.yaml
+subset_path: data/processed/subset.parquet
+splits_path: splits/splits_v1.csv
+embeddings_root: artifacts/embeddings
+images_dir: /kaggle/input/competitions/h-and-m-personalized-fashion-recommendations/images
+
+split: test # queries and gallery come from this split
+n_queries: 20 # pilot. The full set is 150; the first 20 of it are exactly these (prefix-stable)
+depth: 10 # top-k of every system goes into the pool
+candidates: 100 # per-signal list length fed to RRF for fused systems (as in hybrid.yaml, D22)
+rrf_k: 60
+bm25_k1: 1.2
+bm25_b: 0.75
+seed: 42
+
+# Every system we want to grade later contributes its top `depth`. The LoRA model (Phase 5)
+# must be added and its new candidates judged too, or its unjudged results count as misses.
+signals:
+  fashionclip: { kind: dense, model: fashionclip }
+  clip: { kind: dense, model: clip }
+  dinov2: { kind: dense, model: dinov2 }
+  resnet50: { kind: dense, model: resnet50 }
+  text: { kind: dense, model: fashionclip_text_desc, fields: [detail_desc] }
+  bm25: { kind: bm25, fields: [detail_desc] }
+  attributes: { kind: attributes } # circular with the proxy; in the pool so it is graded too
+
+systems:
+  fashionclip: [fashionclip]
+  clip: [clip]
+  dinov2: [dinov2]
+  resnet50: [resnet50]
+  text: [text]
+  bm25: [bm25]
+  image+text: [fashionclip, text]
+  attributes: [attributes]
+
+pool_path: gold/pool_v1.csv # ids only, committed
+
+# Step 3: score every system on the graded pool.
+#   python -m lookalike.eval.gold --config configs/eval/gold_pool.yaml
+labels_path: gold/labels/claude_rubric_v1_pilot.jsonl
+labeler: claude-opus-5-5 / rubric_v1 (not human-checked, D32)
+relevance_threshold: 2 # D10
+n_boot: 1000
+reference_system: fashionclip
+results_path: artifacts/results/gold_pilot.csv
+mlflow_tracking_uri: sqlite:///mlflow.db
+mlflow_experiment: phase4_gold
+
+# Contact sheets contain H&M images: never commit them (CLAUDE.md rule 6).
+sheets_dir: /kaggle/working/gold_sheets
+tiles_per_sheet: 20
+tile_cols: 5
+tile_px: 220

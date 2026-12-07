@@ -169,6 +169,130 @@ reproduces the bug on the old code.
 
 ---
 
+## Phase 4: gold set (in progress)
+
+### Pilot (20 queries, `test` split)
+- Pool: 20 queries, top 10 of 8 systems merged, 910 candidates (`gold/pool_v1.csv`, made on Kaggle).
+- Claude graded all 910 with rubric v1 (`gold/labels/claude_rubric_v1_pilot.jsonl`):
+  0 = 207, 1 = 497, 2 = 198, 3 = 5, null = 3. A transcription slip (query 724088001, tiles 21-40
+  shifted by one) was found and fixed before the agreement was read.
+- The human judge graded queries 1, 4 and 9 blind (148 candidates; query 8 skipped as unreadable).
+- Agreement (`python -m lookalike.eval.agreement`): raw 0.561, Cohen's kappa 0.295, quadratic
+  kappa 0.394, binary kappa at grade >= 2 0.226. Mean grade Claude 0.97, human 1.41.
+- Most disagreements are Claude 1 vs human 2 (47 of 65).
+- **Not a valid check:** the human judge said afterwards that the sample was rushed, without
+  care for the 1-vs-2 boundary. These kappas measure the rush, not Claude's label quality.
+- Decision (D32): no human check. The rushed file is kept as
+  `gold/labels/human_rubric_v1_pilot_rushed.csv`; gold results are reported as Claude-judged and
+  unverified.
+
+### Gold scoring of all systems (Kaggle, 2026-12-07)
+- The Kaggle session was lost, so the pool was rebuilt from scratch. It matched: same 910
+  candidates and tile sets (checked in code), and three re-drawn sheets (q001, q008, q015)
+  were identical to the ones graded. `gold/pool_v1.csv` is now committed.
+- Results (README "Phase 4"): image+text 0.835 > fashionclip 0.752 > ... > attributes 0.461.
+  The proxy ranked attributes first (0.618) and text well above the image; on the gold set
+  attributes is last and text alone equals the image. image+text vs fashionclip +0.083
+  [0.006, 0.167].
+- Not done: scale to 150 queries; a human check (optional, D32).
+
+---
+
+## Phase 5: LoRA fine-tuning (in progress)
+
+### Built (E1, DECISIONS.md D33-D34)
+- `train/groups.py` (grade-3 attribute groups), `train/sampler.py` (P x K batches),
+  `train/losses.py` (multi-positive SupCon), `train/lora_clip.py` (training CLI: LoRA on
+  FashionCLIP's vision tower, fp16 on GPU, val proxy nDCG every epoch, best adapter kept,
+  resumable from `out_dir/last/`).
+- `embed/models.py` kind `clip_lora` (base + merged adapter) so the standard extractor embeds
+  the fine-tuned model; configs `configs/train/e1.yaml`, `configs/embed/lora.yaml`,
+  `configs/eval/lora.yaml`.
+- Tests: hand-computed SupCon value, sampler properties, and a CPU end-to-end smoke test on a tiny
+  random CLIP (train, resume, extract; a fresh adapter reproduces the base model exactly).
+
+### E1 result on Kaggle (2026-12-07, MLflow run `767e69e622a14102a0e35fe6b8a18d5b`): negative
+| epoch | train loss | val proxy nDCG@10 |
+|---|---|---|
+| 0 (frozen FashionCLIP) | n/a | **0.4741** |
+| 1 | 2.204 | 0.4436 |
+| 2 | 1.772 | 0.4465 |
+| 3 | 1.691 | 0.4477 |
+| 4 | 1.650 | 0.4531 |
+| 5 | 1.622 | 0.4596 |
+| 6 | 1.594 | 0.4564 |
+| 7 | 1.573 | 0.4566 |
+| 8 | 1.587 | 0.4571 |
+
+- The training loss fell, so the model learned the training task, but no epoch beat the frozen
+  model on val. Epoch 1 lost 0.03, and later epochs recovered only part of it.
+- Model selection therefore kept epoch 0, i.e. an untrained adapter, which is exactly FashionCLIP.
+  The `fashionclip_lora_e1` rows in `lora_e1.csv` are identical to `fashionclip` and are **not**
+  a result of training. Test sets were not used to make this call.
+- The smoke run (24 steps, first 256 val items) improved 0.554 to 0.601, so small updates helped
+  and the full schedule hurt.
+- Likely causes (not yet tested):
+  1. The learning rate of 1e-4 is too high, so the model forgets what it knew.
+  2. SupCon treats a same-type, different-colour item (proxy grade 2) as a full negative, which
+     undoes the ranking that graded nDCG rewards.
+
+### E1b result on Kaggle (2026-12-07, training run `01dd98f36495485c8c557d472afc5868`): positive on the proxy
+E1b is E1 with lr 1e-5 (D35).
+
+| epoch | train loss | val proxy nDCG@10 |
+|---|---|---|
+| 0 (frozen) | n/a | 0.4741 |
+| 1 | 2.540 | 0.4951 |
+| **2 (kept)** | 2.367 | **0.5065** |
+| 3 | 2.205 | 0.4969 |
+| 4 | 2.075 | 0.4729 |
+| 5 | 1.996 | 0.4611 |
+| 6 | 1.954 | 0.4546 |
+| 7 | 1.928 | 0.4529 |
+| 8 | 1.937 | 0.4527 |
+
+Proxy nDCG@10 for E1b (epoch 2 adapter) vs FashionCLIP, with paired bootstrap 95% CIs (eval runs:
+test `f5959b5a`, test_unseen `bcd37a57`; full ids in `results/lora_e1b.csv`):
+
+| split | FashionCLIP | E1b | diff [95% CI] |
+|---|---|---|---|
+| test | 0.5151 | 0.5445 | +0.0293 [0.0259, 0.0325] |
+| test_unseen | 0.6525 | 0.6794 | +0.0269 [0.0249, 0.0289] |
+
+- This is the first fine-tuned model that beats FashionCLIP. It wins on every metric, on both
+  splits, including product types never seen in training.
+- **Caveats:**
+  1. The proxy uses the same attribute rule that training optimises (D34), so a gain is partly
+     expected by construction.
+  2. Bootstrap over items probably makes the CIs too narrow.
+  3. Val peaks at epoch 2 and then falls, so forgetting is still present, only slower.
+- The honest check is the gold set, which still needs E1b's new candidates judged.
+
+### Gold-set check of E1b (D36)
+- The pilot pool was extended with E1b: 910 judged + 16 new candidates (`gold/pool_v2.csv`).
+  Claude graded the 16 new ones with rubric v1.
+- Gold nDCG@10 over 20 queries:
+  - image+text: 0.830
+  - **E1b: 0.825**
+  - FashionCLIP: 0.747
+  - E1b vs FashionCLIP, paired: **+0.078 [0.030, 0.137]**
+- Unlike the proxy, the gold set does not reward the training rule. So the gain is not only
+  circularity, at least for these 20 queries and this judge.
+- `unjudged@10` = 0.05 for some systems means 1 result in 200 is a tile graded `null` in
+  round 1 (an unreadable close-up). It is not a missing grade.
+
+- Gold MLflow runs (experiment `phase5_gold`): E1b `2bff9dd9`, FashionCLIP `5a727ead`; all in
+  `results/gold_e1b.csv`.
+- Checked locally: `gold/pool_v2.csv` fits both label files (926 tiles), and all 910 round-1
+  candidates kept their tile numbers.
+
+### Not done (Phase 5 exit criteria, PLAN.md section 9)
+- E2 (hard-negative mining), E3 (image-text contrastive), E4 (VLM attributes).
+- Ablations A1-A3 (LoRA rank, sampler, crop augmentation).
+- Interview answers for Phases 4 and 5 (Anas, in his own words).
+
+---
+
 ## Text-search app (side project)
 
 **Goal.** A small, finished software project on the same data: type a description, get matching

@@ -258,3 +258,133 @@ can underestimate the label effect. Head words also remove some non-type uses (f
 nDCG@10 without the type words (about 62% of the gain). The printed word list showed misses
 (briefs, sweatshirt, pyjamas, bikini, polo, tunic, trunks, the "T" of "T-shirt"), so 62% is a
 lower bound. A refined list was not run; the gold set is the better next check.
+
+---
+
+## Phase 4 decisions
+
+### D29 [NEW]: gold-set queries and pooling
+**What:** Queries come from the `test` split, one item per product, cycling through product
+types in a seeded random order (seed 42), so the first queries cover different types. For each
+query, the top 10 of eight systems are pooled (FashionCLIP, CLIP, DINOv2, ResNet-50, FashionCLIP
+text, BM25, image+text RRF, attributes), with the query's own product excluded (D11). The gallery
+is the `test` split, as in Phases 2-3. A 20-query **pilot** comes first. The selection is
+prefix-stable, so the pilot is exactly the first 20 queries of the full 150-query set and its
+labels are reused. Output `gold/pool_v1.csv` holds ids only.
+**Why:** TREC-style pooling judges every system on candidates found by all of them, so no system
+is graded only on another system's picks. The attributes system is in the pool even though it is
+circular with the proxy: on the gold set it becomes a fair competitor. The pilot tests the whole
+pipeline (sheets, judging, agreement) cheaply before the full labelling effort.
+**Alternatives:**
+- Random gallery items as candidates: almost all would be grade 0, which wastes judgements.
+- Queries from `test_unseen` too: more coverage, but twice the labelling. Can be added later as
+  a second pool.
+**Open:** systems added later (the Phase 5 LoRA model) must add their top 10 to the pool, and the
+new candidates must be judged. Otherwise their unjudged results count as non-relevant.
+
+### D30 [NEW]: blind contact sheets
+**What:** One JPEG per query and part: the query photo (double size, blue frame) and up to 20
+candidates in a 5-column grid, numbered by tile. Tile numbers are a random permutation seeded by
+(seed, query id). The sheet shows no system names, ranks or catalogue text. Sheets are made on
+Kaggle and never committed.
+**Why:** A judge who can see the rank or the system could favour it, even without meaning to.
+Twenty tiles keep each photo large enough to judge pattern and cut. Seeding per query keeps a
+query's tiles the same whatever other queries are in the run.
+**Alternatives:** One candidate per image pair: easier to judge, but about 20 times more images
+to handle.
+
+### D31 [NEW]: rubric v1 and who labels
+**What:** Grades 0-3 by visual look only (`configs/labeling/rubric_v1.md`); when unsure, the
+lower grade. Claude (the model running this Claude Code session) labels every pooled candidate.
+Each label records the model id, date and rubric file (CLAUDE.md rule 9). A human (the project
+owner doing Phase 4) labels a random sample of about 15-20% of the queries **independently**,
+without seeing Claude's labels. Agreement is reported as Cohen's kappa (weighted and binary at
+grade >= 2).
+**Why:** AI labels make 150 queries feasible; the human sample checks them. The rubric avoids
+catalogue words, so the gold set does not repeat the circular proxy. The gold set is
+evaluation-only and never used for training.
+**Alternatives:**
+- Human-only labelling: about 6,000 judgements is too slow.
+- A paid vision API: costs money (CLAUDE.md rule 7) and adds nothing over this session.
+
+### D32 [NEW]: no human check of the gold labels (supersedes the human-sample part of D31)
+**What:** The gold set is labelled by Claude only. The one human sample (pilot queries 1, 4, 9)
+was rushed by the judge's own account, so its kappa (0.30) is not reported as a result; the file
+is kept as `gold/labels/human_rubric_v1_pilot_rushed.csv` for the record only. Every gold-set
+number is reported as "judged by Claude (claude-opus-5-5) with rubric v1, not verified by a human".
+**Why:** A careful human sample was judged not worth the time for a personal project. Reporting
+the rushed kappa, or presenting the labels as checked, would be misleading.
+**Alternatives:** A careful human sample of 1-2 queries (about 15-40 minutes) would give a real
+kappa; it can still be added later with `python -m lookalike.eval.agreement`.
+**Consequence:** Gold-set results show what Claude-under-rubric-v1 prefers. They are an
+independent check of the catalogue proxy, but not proof of what shoppers see as similar.
+
+## Phase 5: LoRA fine-tuning
+
+### D33 [NEW]: E1 fine-tunes FashionCLIP's vision tower with LoRA
+**What:** Base = `patrickjohncyh/fashion-clip` at the pinned revision (ViT-B/32), loaded as
+`CLIPVisionModelWithProjection` (image tower + projection; the text tower is not loaded). LoRA
+r=16, alpha=32, dropout 0.05 on `q_proj`, `k_proj`, `v_proj`, `out_proj` of every vision layer
+(PLAN.md section 8). The embedding is `image_embeds`, the same 512-d vector the frozen baseline
+uses, so the gain is measured like-for-like.
+**Why:** FashionCLIP is the strongest frozen image model on the proxy and on the gold pilot. The
+question worth answering is whether H&M-specific fine-tuning beats the best off-the-shelf model.
+**Alternatives:** LoRA on generic CLIP ViT-B/16: answers "can LoRA close the gap to a fashion
+model?", a weaker claim; can be a later ablation. Full fine-tuning: more memory, overfits 9k
+training images easily.
+
+### D34 [NEW]: training positives, sampler, loss and model selection
+**What:**
+- Positives: same `product_type_name` + `colour_group_name` + `graphical_appearance_name`
+  (proxy grade 3), train split only. Items with a missing attribute and single-item groups are
+  not anchors.
+- Batches: P groups x K items (default 32 x 4), seeded by (seed, epoch).
+- Loss: multi-positive supervised contrastive (SupCon), fixed temperature 0.07.
+- Augmentation: random resized crop (scale 0.6-1.0) and horizontal flip; no colour jitter
+  (colour is part of the label).
+- Model selection: the epoch with the best proxy nDCG@10 on `val`. `test`, `test_unseen` and the
+  gold set are never looked at during training.
+**Why:** Attributes give group labels for free (PLAN.md section 6). Grade 3 is the tightest
+definition that still has many multi-item groups.
+**Risk stated up front:** training on the proxy's own grade-3 rule will raise the proxy score
+almost by construction. The unseen-type split and the gold set are the honest checks.
+**Alternatives:** product_code as the group (teaches colour blindness); a learned temperature
+(one more thing to tune on a small dataset).
+
+### D35 [NEW]: E1 is a negative result; E1b retries with a 10x smaller learning rate
+**What:**
+- E1 (MLflow run `767e69e622a14102a0e35fe6b8a18d5b`): train loss fell from 2.20 to 1.59. Val proxy
+  nDCG@10, however, dropped from 0.474 (frozen) to 0.444 after epoch 1 and only reached 0.457 by
+  epoch 8. Model selection kept epoch 0, so E1's evaluated model is FashionCLIP unchanged; its
+  test rows are not reported as a fine-tuning result.
+- E1b changes one thing, lr 1e-4 to 1e-5. It is still selected on `val` only.
+**Why:** a 24-step smoke run improved val, which points at the size of the updates (forgetting)
+rather than at the data or the code. Changing one setting at a time keeps the cause readable.
+**Alternatives (next if E1b also fails):** treat grade-2 pairs (same type, different colour) as
+weak positives, since SupCon currently treats them as full negatives while graded nDCG gives them
+credit; fewer trainable modules (q/v only); fewer epochs.
+**Outcome (2026-12-07, run `01dd98f36495485c8c557d472afc5868`):** E1b worked. Val peaked at
+epoch 2 (0.5065 vs 0.4741 frozen). On test, proxy nDCG@10 was +0.029 [0.026, 0.033] over
+FashionCLIP, and on test_unseen +0.027 [0.025, 0.029]. The gold-set check is pending (PROGRESS.md).
+
+### D36 [NEW]: the gold pool grows in rounds; judged tiles never move
+**What:**
+- To score E1b on the gold set, the pilot pool is rebuilt with E1b added as a ninth system
+  (`configs/eval/gold_e1b.yaml`). Every candidate judged in round 1 keeps its tile number.
+  E1b's new candidates get the next tile numbers per query, in a seeded random order, marked
+  `round = 2` in `gold/pool_v2.csv`.
+- Sheets are drawn for round 2 only. They are judged with rubric v1 into
+  `gold/labels/claude_rubric_v1_e1b.jsonl`, and scoring reads both label files.
+- The extension refuses to run if any judged candidate is missing from the rebuilt pool,
+  because that would mean the old rankings changed.
+**Why:** labels are keyed by (query, tile). Re-numbering would throw away 910 judgements, and
+leaving E1b's new results ungraded would count them as misses and bias E1b downward.
+**Cost to blindness (stated):** every round-2 tile was found by E1b, and none of the other
+systems found it. The judge cannot see which system ranked which tile, but does know that this
+round only holds candidates new to E1b. Round 1 had no such signal.
+**Alternatives:** re-judge a fully re-shuffled pool (blind, but about 1,000 judgements again);
+score E1b with its unjudged results counted as 0 (biased against the new model).
+**Outcome (2026-12-07):** 16 new candidates (seven 2s, six 1s, three 0s;
+`gold/labels/claude_rubric_v1_e1b.jsonl`). E1b's gold nDCG@10 is 0.825 vs FashionCLIP 0.747,
+paired +0.078 [0.030, 0.137] over 20 queries. 184 of its 200 top-10 results were graded before
+E1b existed, so the less-blind round 2 has limited room to bias the result.
