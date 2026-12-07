@@ -12,6 +12,12 @@ models:
     hf_id: patrickjohncyh/fashion-clip
     revision: 7e3ba62ce16b379a1ab479346b66f192e76f51b7
     fields: [detail_desc]
+  # Ablation (D28): the same description with the words that name the garment type removed.
+  fashionclip_text_desc_notype:
+    hf_id: patrickjohncyh/fashion-clip
+    revision: 7e3ba62ce16b379a1ab479346b66f192e76f51b7
+    fields: [detail_desc]
+    strip_type_words: true
   # Circular with the relevance proxy (contains its three attributes): reference only.
   fashionclip_text_attr:
     hf_id: patrickjohncyh/fashion-clip

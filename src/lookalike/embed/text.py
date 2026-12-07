@@ -11,6 +11,8 @@ image vectors of the same model. Output layout matches image extraction:
 
 import argparse
 import json
+import re
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
 
@@ -19,6 +21,37 @@ import pandas as pd
 
 from lookalike.config import load_config
 from lookalike.embed.extract import run_extraction
+
+WORD_RE = re.compile(r"[A-Za-z0-9]+")
+# Common description words that name a product type without using its catalogue name
+# (e.g. jeans are type "Trousers"). Hand-picked, so the removal is approximate (D28).
+TYPE_SYNONYMS = ("jeans", "jumper", "joggers", "chinos", "tee", "trainers", "vest")
+
+
+def type_words(type_names: Iterable, extra: Iterable[str] = TYPE_SYNONYMS) -> frozenset[str]:
+    """Words that name a garment type, for the "type-name" ablation (D28).
+
+    Only the last word of each type name is taken ("Vest top" -> "top", "Long John" -> "john"),
+    so describing words such as "long" or "flat" are kept. "a/b" names give both heads
+    ("Hat/beanie" -> "hat", "beanie"). Each word also gets its plural forms (+s, +es).
+    """
+    heads = set(extra)
+    for name in type_names:
+        if not isinstance(name, str):
+            continue
+        for part in name.split("/"):
+            words = WORD_RE.findall(part.lower())
+            if words:
+                heads.add(words[-1])
+    return frozenset(w + suffix for w in heads for suffix in ("", "s", "es"))
+
+
+def strip_words(text: str, words: frozenset[str]) -> str:
+    """Remove whole words (case-insensitive) that are in `words`, then tidy the spaces."""
+    if not words or not text:
+        return text
+    out = WORD_RE.sub(lambda m: "" if m.group(0).lower() in words else m.group(0), text)
+    return re.sub(r"\s+", " ", out).strip()
 
 
 def build_caption(row: pd.Series, fields: list[str], sep: str = ". ") -> str:
@@ -34,11 +67,14 @@ def build_caption(row: pd.Series, fields: list[str], sep: str = ". ") -> str:
     return sep.join(parts)
 
 
-def build_captions(df: pd.DataFrame, fields: list[str]) -> list[str]:
+def build_captions(
+    df: pd.DataFrame, fields: list[str], drop_words: frozenset[str] = frozenset()
+) -> list[str]:
+    """One caption per row. With `drop_words`, those words are removed from each caption."""
     missing = [f for f in fields if f not in df.columns]
     if missing:
         raise KeyError(f"caption fields not in the data: {missing}")
-    return [build_caption(row, fields) for _, row in df.iterrows()]
+    return [strip_words(build_caption(row, fields), drop_words) for _, row in df.iterrows()]
 
 
 class TextEncoder:
@@ -98,12 +134,20 @@ def main() -> None:
     spec = cfg["models"][args.model]
 
     subset = pd.read_parquet(cfg["subset_path"])
+    # Built from every type in the subset (before --limit), so a smoke test strips the same words.
+    drop = type_words(subset["product_type_name"]) if spec.get("strip_type_words") else frozenset()
     if args.limit:
         subset = subset.iloc[: args.limit]
     ids = subset["article_id"].to_numpy()
-    caption_of = dict(zip(ids, build_captions(subset, spec["fields"]), strict=True))
+    captions = build_captions(subset, spec["fields"], drop)
+    caption_of = dict(zip(ids, captions, strict=True))
     n_empty = sum(1 for c in caption_of.values() if not c)
     print(f"{len(ids)} captions from {spec['fields']}; {n_empty} are empty")
+    if drop:
+        original = build_captions(subset, spec["fields"])
+        changed = sum(a != b for a, b in zip(original, captions, strict=True))
+        print(f"type words removed ({len(drop)} forms); {changed} of {len(ids)} captions changed")
+        print("removed words (+ plurals):", " ".join(sorted(w for w in drop if w + "s" in drop)))
 
     out_root = cfg["out_root"] + ("_smoke" if args.limit else "")
     out_dir = Path(out_root) / args.model
@@ -123,6 +167,7 @@ def main() -> None:
     meta = {
         **encoder.meta,
         "fields": spec["fields"],
+        "strip_type_words": bool(drop),
         "n_items": int(len(ids)),
         "n_empty_captions": int(n_empty),
         "dim": int(emb.shape[1]),

@@ -112,6 +112,14 @@ became the same vector, so the text search said these items were perfect matches
 other, which is wrong. Now the text signal ignores items with an empty description; the image
 signal still handles them. A test with 4 tiny items checks it, and it fails on the old code.
 
+**Type-name test (D28, `embed/text.py` + `configs/eval/hybrid_notype.yaml`)**: text search
+beat photo search on familiar types. But descriptions often say the type ("Jersey **top**"), and
+our score rewards "same type". So we remove the type words from the descriptions and run text
+search again. If the gain disappears, the text was mostly reading the label, not seeing the
+look. Only the last word of each type name is removed ("Long John" -> "john"), so describing
+words like "long" stay. A few synonyms (jeans, jumper, ...) are added by hand; the list is not
+perfect, so some type information can still leak.
+
 **`index/hnsw_recall.py`**: HNSW recall@10 vs exact FAISS for several `ef` values, with
 latency. `ef` is how many candidates HNSW keeps while walking the graph: higher means better
 recall and slower queries. Thresholds are lowered so the graph is really built and used, and

@@ -1,0 +1,57 @@
+# "Type-name" ablation (DECISIONS.md D28). Does the text gain on `test` come from descriptions
+# naming the garment type (which the proxy rewards)? Same as hybrid.yaml, but the text signals
+# are also run with the type words removed. Paths relative to repo root.
+#
+#   python -m lookalike.embed.text --config configs/embed/text.yaml --model fashionclip_text_desc_notype
+#   python -m lookalike.eval.run_hybrid --config configs/eval/hybrid_notype.yaml
+subset_path: data/processed/subset.parquet
+splits_path: splits/splits_v1.csv
+embeddings_root: artifacts/embeddings
+results_path: artifacts/results/hybrid_notype.csv
+paired_path: artifacts/results/hybrid_notype_paired.csv
+
+eval_splits: [test, test_unseen]
+
+candidates: 100
+rrf_k: 60
+bm25_k1: 1.2
+bm25_b: 0.75
+
+signals:
+  image: { kind: dense, model: fashionclip }
+  text: { kind: dense, model: fashionclip_text_desc, fields: [detail_desc] }
+  bm25: { kind: bm25, fields: [detail_desc] }
+  # Same descriptions with the type words removed. `fields` and `strip_type_words` must match
+  # configs/embed/text.yaml.
+  text_notype:
+    kind: dense
+    model: fashionclip_text_desc_notype
+    fields: [detail_desc]
+    strip_type_words: true
+  bm25_notype: { kind: bm25, fields: [detail_desc], strip_type_words: true }
+
+systems:
+  image: [image]
+  text: [text]
+  text_notype: [text_notype]
+  bm25: [bm25]
+  bm25_notype: [bm25_notype]
+  image+text: [image, text]
+  image+text_notype: [image, text_notype]
+
+reference_system: image
+# Extra paired comparisons [system, vs]: how much does removing the type words cost?
+pairs:
+  - [text_notype, text]
+  - [bm25_notype, bm25]
+  - [image+text_notype, image+text]
+
+seed: 42
+n_boot: 1000
+ks: [1, 5, 10]
+ndcg_k: 10
+map_k: 10
+relevance_threshold: 2
+
+mlflow_tracking_uri: sqlite:///mlflow.db
+mlflow_experiment: phase3_notype

@@ -104,16 +104,56 @@ def test_cli_writes_results_and_paired_tables(tmp_path, monkeypatch):
     assert (paired.vs == "image").all()
 
 
-def test_hybrid_config_is_consistent():
-    cfg = load_config("configs/eval/hybrid.yaml")
+@pytest.mark.parametrize("path", ["configs/eval/hybrid.yaml", "configs/eval/hybrid_notype.yaml"])
+def test_hybrid_config_is_consistent(path):
+    cfg = load_config(path)
     assert cfg["reference_system"] in cfg["systems"]
     for signals in cfg["systems"].values():
         assert set(signals) <= set(cfg["signals"])
+    for system, vs in cfg.get("pairs", []):
+        assert system in cfg["systems"] and vs in cfg["systems"]
     assert (
         cfg["relevance_threshold"]
         == load_config("configs/eval/baselines.yaml")["relevance_threshold"]
     )
     assert cfg["candidates"] >= max(*cfg["ks"], cfg["ndcg_k"], cfg["map_k"])
+    # A dense text signal must use the captions its embeddings were made from.
+    text_models = load_config("configs/embed/text.yaml")["models"]
+    for spec in cfg["signals"].values():
+        if spec["kind"] == "dense" and spec["model"] in text_models:
+            made_with = text_models[spec["model"]]
+            assert spec["fields"] == made_with["fields"]
+            assert spec.get("strip_type_words", False) == made_with.get("strip_type_words", False)
+
+
+def test_notype_ablation_cli_writes_the_extra_pairs(tmp_path, monkeypatch):
+    subset, _, _ = write_inputs(tmp_path)
+    # Stand-in "no type words" text embeddings: the real ones come from configs/embed/text.yaml.
+    src, dst = tmp_path / "emb" / "fashionclip_text_desc", tmp_path / "emb"
+    (dst / "fashionclip_text_desc_notype").mkdir()
+    for f in ("embeddings.npy", "ids.npy"):
+        (dst / "fashionclip_text_desc_notype" / f).write_bytes((src / f).read_bytes())
+    cfg = small_cfg(tmp_path)
+    notype = load_config("configs/eval/hybrid_notype.yaml")
+    cfg.update(signals=notype["signals"], systems=notype["systems"], pairs=notype["pairs"])
+    path = tmp_path / "cfg.yaml"
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["run_hybrid", "--config", str(path)])
+    run_hybrid.main()
+
+    paired = pd.read_csv(tmp_path / "out" / "paired.csv")
+    pairs = set(zip(paired.model, paired.vs, strict=True))
+    assert {("text_notype", "text"), ("bm25_notype", "bm25")} <= pairs
+    assert ("image+text_notype", "image+text") in pairs
+    # In the fake data every description names its type, so BM25 must change without it.
+    bm25 = paired[(paired.model == "bm25_notype") & (paired.vs == "bm25")]
+    assert bm25["diff"].abs().iloc[0] > 0
+
+
+def test_type_stripping_without_a_vocabulary_is_refused():
+    spec = {"kind": "bm25", "fields": ["detail_desc"], "strip_type_words": True}
+    with pytest.raises(ValueError):
+        run_hybrid.signal_ranking(spec, pd.DataFrame(), np.zeros((0, 0), bool), 5, {})
 
 
 def test_empty_captions_are_never_matched_by_the_text_signal(tmp_path):

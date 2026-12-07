@@ -234,3 +234,23 @@ the benchmark ran.
   likely to break again.
 **Open:** `releases/latest` is not pinned, so a later run may use another Qdrant version. Pin
 a release tag when the benchmark is rerun (Phase 6).
+
+### D28 [NEW]: "type-name" ablation for the text signal
+**What:** The text signals (FashionCLIP text and BM25) are run a second time on descriptions
+with the garment-type words removed (`configs/eval/hybrid_notype.yaml`). The word list is the
+last word of every `product_type_name` in the subset ("Vest top" -> "top"; "Hat/beanie" ->
+"hat", "beanie"), plus +s/+es plurals, plus a short hand-picked synonym list (jeans, jumper,
+joggers, chinos, tee, trainers, vest). Words are removed as whole words, case-insensitive.
+Paired bootstrap compares each text system with and without the words.
+**Why:** On `test`, image+text beat image by +0.091 nDCG@10 (README). The proxy grades on
+product type, and descriptions often name it ("Jersey top with ..."), so the gain might come
+from the text reading the label (D23). If the gain mostly disappears without the type words,
+it was mostly the label.
+**Limits:** The list is approximate. Synonyms not on the list still leak the type, so the test
+can underestimate the label effect. Head words also remove some non-type uses (for example
+"ties" from "Hair ties" also removes "ties at the waist").
+**Alternatives:**
+- Removing every word of the type name: also removes describing words such as "long" or "flat"
+  that carry look information, which would unfairly weaken the text.
+- Judging text on the gold set only: needed anyway (Phase 4), but this ablation is cheap and
+  answers a narrower question now.

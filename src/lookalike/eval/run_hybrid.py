@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from lookalike.config import load_config
-from lookalike.embed.text import build_captions
+from lookalike.embed.text import build_captions, type_words
 from lookalike.eval.fusion import rank_by_scores, rrf_fuse
 from lookalike.eval.harness import same_product_mask, summarise
 from lookalike.eval.rankings import evaluate_rankings
@@ -41,20 +41,34 @@ def _cosine(x: np.ndarray) -> np.ndarray:
     return x @ x.T
 
 
-def empty_caption_mask(items: pd.DataFrame, fields: list[str]) -> np.ndarray:
+def empty_caption_mask(
+    items: pd.DataFrame, fields: list[str], drop_words: frozenset[str] = frozenset()
+) -> np.ndarray:
     """(n, n) True where the query or the gallery item has an empty caption (D26).
 
     All empty captions embed to the same vector, so without this they would be each other's
     nearest neighbours. Such items are neither returned nor given results by the text signal.
     """
-    empty = np.array([c == "" for c in build_captions(items, fields)])
+    empty = np.array([c == "" for c in build_captions(items, fields, drop_words)])
     return empty[:, None] | empty[None, :]
 
 
 def signal_ranking(
-    spec: dict, items: pd.DataFrame, exclude: np.ndarray, candidates: int, cfg: dict
+    spec: dict,
+    items: pd.DataFrame,
+    exclude: np.ndarray,
+    candidates: int,
+    cfg: dict,
+    type_vocab: frozenset[str] = frozenset(),
 ) -> np.ndarray:
-    """(n_items, candidates) exact ranking of the split for one signal, best first."""
+    """(n_items, candidates) exact ranking of the split for one signal, best first.
+
+    A signal with `strip_type_words: true` has the words of `type_vocab` removed from its
+    captions (the "type-name" ablation, D28).
+    """
+    drop = type_vocab if spec.get("strip_type_words") else frozenset()
+    if spec.get("strip_type_words") and not drop:
+        raise ValueError("strip_type_words needs the type vocabulary")
     if spec["kind"] == "dense":
         root = Path(cfg["embeddings_root"]) / spec["model"]
         emb = align_embeddings(
@@ -63,10 +77,10 @@ def signal_ranking(
             items["article_id"].to_numpy(),
         )
         if spec.get("fields"):  # a text signal: the caption fields it was embedded from
-            exclude = exclude | empty_caption_mask(items, spec["fields"])
+            exclude = exclude | empty_caption_mask(items, spec["fields"], drop)
         return rank_by_scores(_cosine(emb), exclude, candidates)
     if spec["kind"] == "bm25":
-        docs = [tokenize(c) for c in build_captions(items, spec["fields"])]
+        docs = [tokenize(c) for c in build_captions(items, spec["fields"], drop)]
         bm25 = BM25(cfg["bm25_k1"], cfg["bm25_b"]).fit(docs)
         return rank_by_scores(bm25.score_matrix(docs, docs), exclude, candidates, min_score=0.0)
     raise ValueError(f"unknown signal kind: {spec['kind']}")
@@ -83,12 +97,15 @@ def system_ranking(signals: list[str], rankings: dict[str, np.ndarray], width: i
     return out
 
 
-def evaluate_split(items: pd.DataFrame, cfg: dict) -> dict[str, dict[str, np.ndarray]]:
+def evaluate_split(
+    items: pd.DataFrame, cfg: dict, type_vocab: frozenset[str] = frozenset()
+) -> dict[str, dict[str, np.ndarray]]:
     """Per-query metrics of every configured system on one split."""
     exclude = same_product_mask(items, items)
     needed = {s for signals in cfg["systems"].values() for s in signals}
     rankings = {
-        s: signal_ranking(cfg["signals"][s], items, exclude, cfg["candidates"], cfg) for s in needed
+        s: signal_ranking(cfg["signals"][s], items, exclude, cfg["candidates"], cfg, type_vocab)
+        for s in needed
     }
     width = max(*cfg["ks"], cfg["ndcg_k"], cfg["map_k"])
     out = {}
@@ -110,6 +127,15 @@ def is_circular(signals: list[str], cfg: dict) -> bool:
     return any(cfg["signals"][s].get("circular", False) for s in signals)
 
 
+def paired_tables(per_query: dict, metric: str, cfg: dict) -> pd.DataFrame:
+    """Every system vs `reference_system`, plus any explicit `pairs: [[system, vs], ...]`."""
+    tables = [paired_table(per_query, cfg["reference_system"], metric, cfg)]
+    for system, vs in cfg.get("pairs", []):
+        two = {system: per_query[system], vs: per_query[vs]}
+        tables.append(paired_table(two, vs, metric, cfg))
+    return pd.concat(tables, ignore_index=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate hybrid and single-signal search.")
     parser.add_argument("--config", required=True)
@@ -118,13 +144,15 @@ def main() -> None:
     subset = pd.read_parquet(cfg["subset_path"])
     splits = pd.read_csv(cfg["splits_path"])
     fields = {f for spec in cfg["signals"].values() for f in spec.get("fields", [])}
+    # From every type in the subset, the same list configs/embed/text.yaml strips (D28).
+    type_vocab = type_words(subset["product_type_name"])
 
     frames, paired = [], []
     metric = f"ndcg@{cfg['ndcg_k']}"
     for split in cfg["eval_splits"]:
         items = split_items_with_text(subset, splits, split, sorted(fields))
         print(f"\n== split '{split}': {len(items)} items")
-        per_query = evaluate_split(items, cfg)
+        per_query = evaluate_split(items, cfg, type_vocab)
         for name, values in per_query.items():
             signals = cfg["systems"][name]
             summary = summarise(values, n_boot=cfg["n_boot"], seed=cfg["seed"])
@@ -137,10 +165,10 @@ def main() -> None:
                 summary.rename(columns={"system": "model"}), name, split, meta, cfg
             )
             frames.append(summary)
-        table = paired_table(per_query, cfg["reference_system"], metric, cfg)
+        table = paired_tables(per_query, metric, cfg)
         table.insert(0, "split", split)
         paired.append(table)
-        print(f"Paired {metric} difference vs {cfg['reference_system']}:")
+        print(f"Paired {metric} differences (model - vs):")
         print(table.round(4).to_string(index=False))
 
     results = pd.concat(frames, ignore_index=True)
