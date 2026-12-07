@@ -178,3 +178,34 @@ results were not judged).
   > _pending_
 - Why is the gold set kept separate from training labels?
   > _pending_
+
+---
+
+## Phase 5: LoRA fine-tuning [NEW]
+
+**`train/groups.py`**: turns catalogue attributes into training "groups". Two training items are
+a positive pair if they share product type, colour group and pattern (graphical appearance): the
+same rule as proxy grade 3. Only `train`-split items are used; groups with a single item are
+dropped because they have nobody to be pulled towards. Rejected: grouping by `product_code`
+(colour variants of one product would be "the same", which teaches colour blindness), and
+grade-2 groups (too loose: "same type and same colour" puts a plain and a striped top together).
+
+**`train/sampler.py`**: builds batches as P groups x K items (e.g. 32 x 4 = 128). With random
+batches, most items would have no partner from their group in the batch, so the loss would have
+nothing to pull together. Seeded by (seed, epoch), so a resumed run sees the same batches.
+Rejected: plain random batches (few positives); one group per batch (no useful negatives).
+
+**`train/losses.py`**: multi-positive contrastive loss (SupCon, Khosla et al. 2020). For each
+image: make its similarity to same-group images high and to other-group images low, using a
+softmax over the batch. "Multi-positive" means all same-group images count as correct answers,
+so they are never pushed apart as if they were negatives. Temperature sets how sharp the softmax
+is. Rejected: triplet loss (one negative at a time, needs careful mining); CLIP's image-text loss
+(that is experiment E3, not the first run).
+
+**`train/lora_clip.py`**: the training script. LoRA freezes the original FashionCLIP weights and
+adds small trainable matrices (rank r) next to the attention projections q/k/v/out of the vision
+tower: about 1% of the parameters. Benefits: little memory, fast, hard to destroy what the model
+already knows, and the "adapter" file is a few MB. fp16 with a gradient scaler on the T4 (no
+bf16). Every epoch: embed the `val` split and score it; keep the best epoch; save a checkpoint
+that can resume. Rejected: full fine-tuning (more memory, overfits 9k images easily); training
+only a new linear head (cannot change what the image tower looks at).

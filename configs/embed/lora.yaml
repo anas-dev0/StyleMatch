@@ -1,0 +1,16 @@
+# Embeddings of fine-tuned models (Phase 5). Same settings as baselines.yaml.
+#   python -m lookalike.embed.extract --config configs/embed/lora.yaml --model fashionclip_lora_e1
+subset_path: data/processed/subset.parquet
+images_dir: /kaggle/input/competitions/h-and-m-personalized-fashion-recommendations/images
+out_root: artifacts/embeddings
+
+shard_size: 2048
+batch_size: 64
+num_workers: 4
+
+models:
+  fashionclip_lora_e1:
+    hf_id: patrickjohncyh/fashion-clip
+    revision: 7e3ba62ce16b379a1ab479346b66f192e76f51b7
+    kind: clip_lora
+    adapter: artifacts/train/e1/best # epoch with the best val proxy nDCG@10

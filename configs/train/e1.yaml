@@ -1,0 +1,36 @@
+# E1: LoRA on FashionCLIP's vision tower, grade-3 attribute groups, SupCon (DECISIONS.md D33-D34).
+# Paths are for Kaggle; run from the repo root.
+#
+#   python -m lookalike.train.lora_clip --config configs/train/e1.yaml
+#   python -m lookalike.train.lora_clip --config configs/train/e1.yaml --smoke   # 3 steps/epoch
+subset_path: data/processed/subset.parquet
+splits_path: splits/splits_v1.csv
+images_dir: /kaggle/input/competitions/h-and-m-personalized-fashion-recommendations/images
+out_dir: artifacts/train/e1 # last/ (resume), best/ (adapter used for evaluation), history.csv
+
+base: { hf_id: patrickjohncyh/fashion-clip, revision: 7e3ba62ce16b379a1ab479346b66f192e76f51b7 }
+lora: { r: 16, alpha: 32, dropout: 0.05, target_modules: [q_proj, k_proj, v_proj, out_proj] }
+
+seed: 42
+epochs: 8
+groups_per_batch: 32 # P
+items_per_group: 4 # K -> batch of 128
+temperature: 0.07
+lr: 1.0e-4
+weight_decay: 0.01
+warmup_ratio: 0.05
+crop_scale: [0.6, 1.0] # random resized crop; no colour jitter (colour is part of the label)
+image_size: 224
+num_workers: 4
+eval_batch_size: 128
+log_every: 10 # steps
+
+# Model selection: proxy nDCG@10 on `val` after every epoch (epoch 0 = before training).
+eval_split: val
+ks: [1, 5, 10]
+ndcg_k: 10
+map_k: 10
+relevance_threshold: 2
+
+mlflow_tracking_uri: sqlite:///mlflow.db
+mlflow_experiment: phase5_lora

@@ -318,3 +318,35 @@ the rushed kappa, or presenting the labels as checked, would be misleading.
 kappa; it can still be added later with `python -m lookalike.eval.agreement`.
 **Consequence:** Gold-set results show what Claude-under-rubric-v1 prefers. They are an
 independent check of the catalogue proxy, but not proof of what shoppers see as similar.
+
+## Phase 5: LoRA fine-tuning
+
+### D33 [NEW]: E1 fine-tunes FashionCLIP's vision tower with LoRA
+**What:** Base = `patrickjohncyh/fashion-clip` at the pinned revision (ViT-B/32), loaded as
+`CLIPVisionModelWithProjection` (image tower + projection; the text tower is not loaded). LoRA
+r=16, alpha=32, dropout 0.05 on `q_proj`, `k_proj`, `v_proj`, `out_proj` of every vision layer
+(PLAN.md section 8). The embedding is `image_embeds`, the same 512-d vector the frozen baseline
+uses, so the gain is measured like-for-like.
+**Why:** FashionCLIP is the strongest frozen image model on the proxy and on the gold pilot. The
+question worth answering is whether H&M-specific fine-tuning beats the best off-the-shelf model.
+**Alternatives:** LoRA on generic CLIP ViT-B/16: answers "can LoRA close the gap to a fashion
+model?", a weaker claim; can be a later ablation. Full fine-tuning: more memory, overfits 9k
+training images easily.
+
+### D34 [NEW]: training positives, sampler, loss and model selection
+**What:**
+- Positives: same `product_type_name` + `colour_group_name` + `graphical_appearance_name`
+  (proxy grade 3), train split only. Items with a missing attribute and single-item groups are
+  not anchors.
+- Batches: P groups x K items (default 32 x 4), seeded by (seed, epoch).
+- Loss: multi-positive supervised contrastive (SupCon), fixed temperature 0.07.
+- Augmentation: random resized crop (scale 0.6-1.0) and horizontal flip; no colour jitter
+  (colour is part of the label).
+- Model selection: the epoch with the best proxy nDCG@10 on `val`. `test`, `test_unseen` and the
+  gold set are never looked at during training.
+**Why:** Attributes give group labels for free (PLAN.md section 6). Grade 3 is the tightest
+definition that still has many multi-item groups.
+**Risk stated up front:** training on the proxy's own grade-3 rule will raise the proxy score
+almost by construction. The unseen-type split and the gold set are the honest checks.
+**Alternatives:** product_code as the group (teaches colour blindness); a learned temperature
+(one more thing to tune on a small dataset).

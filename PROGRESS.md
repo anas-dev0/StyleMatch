@@ -198,6 +198,25 @@ reproduces the bug on the old code.
 
 ---
 
+## Phase 5: LoRA fine-tuning (in progress)
+
+### Built (E1, DECISIONS.md D33-D34)
+- `train/groups.py` (grade-3 attribute groups), `train/sampler.py` (P x K batches),
+  `train/losses.py` (multi-positive SupCon), `train/lora_clip.py` (training CLI: LoRA on
+  FashionCLIP's vision tower, fp16 on GPU, val proxy nDCG every epoch, best adapter kept,
+  resumable from `out_dir/last/`).
+- `embed/models.py` kind `clip_lora` (base + merged adapter) so the standard extractor embeds
+  the fine-tuned model; configs `configs/train/e1.yaml`, `configs/embed/lora.yaml`,
+  `configs/eval/lora.yaml`.
+- Tests: hand-computed SupCon value, sampler properties, and a CPU end-to-end smoke test on a tiny
+  random CLIP (train, resume, extract; a fresh adapter reproduces the base model exactly).
+
+### Not done
+- Kaggle run of E1; test / test_unseen comparison; gold-set check (E1's new top-10 candidates
+  must be judged first, or they count as misses).
+
+---
+
 ## Text-search app (side project)
 
 **Goal.** A small, finished software project on the same data: type a description, get matching
