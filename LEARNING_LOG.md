@@ -220,3 +220,20 @@ only a new linear head (cannot change what the image tower looks at).
   less blind than round 1 (D36).
 - **Rejected:** re-shuffling and re-judging the whole pool, which is fully blind but means about
   1,000 judgements again.
+
+### What E1 vs E1b taught (results, not opinions; D35)
+- **E1** (lr 1e-4): the training loss fell, but val nDCG dropped below the untouched model. The
+  model got better at the training task and worse at the real one, which is a sign of
+  forgetting.
+- **E1b** (lr 1e-5): val rose for two epochs and then slid back. Choosing the epoch on val (not
+  test) caught the peak.
+- **Lesson:** a falling training loss does not mean the model is improving; only the held-out
+  score says that.
+
+**Interview questions** (answer in your own words)
+- What does LoRA change and why use it?
+  > _pending_
+- How does the loss work?
+  > _pending_
+- What would overfitting look like here?
+  > _pending_

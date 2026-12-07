@@ -384,3 +384,7 @@ systems found it. The judge cannot see which system ranked which tile, but does 
 round only holds candidates new to E1b. Round 1 had no such signal.
 **Alternatives:** re-judge a fully re-shuffled pool (blind, but about 1,000 judgements again);
 score E1b with its unjudged results counted as 0 (biased against the new model).
+**Outcome (2026-12-07):** 16 new candidates (seven 2s, six 1s, three 0s;
+`gold/labels/claude_rubric_v1_e1b.jsonl`). E1b's gold nDCG@10 is 0.825 vs FashionCLIP 0.747,
+paired +0.078 [0.030, 0.137] over 20 queries. 184 of its 200 top-10 results were graded before
+E1b existed, so the less-blind round 2 has limited room to bias the result.

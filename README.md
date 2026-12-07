@@ -6,7 +6,7 @@ catalogue, built around CLIP-family image and text embeddings. The repository ha
 | Part | What it is | Status |
 |---|---|---|
 | **Text-search app** (`app/`) | Type a description such as "black leather boots" and get the closest catalogue photos. FashionCLIP text encoder, Qdrant vector database, FastAPI backend, plain HTML page. | Working locally |
-| **Visual look-alike research** (`src/lookalike/`) | Image-to-image look-alike search with frozen baselines, a leakage-safe evaluation harness, hybrid (image + text + BM25) search with Qdrant, and (planned) LoRA fine-tuning. See `PLAN.md`. | Phases 0-3 done |
+| **Visual look-alike research** (`src/lookalike/`) | Image-to-image look-alike search with frozen baselines, a leakage-safe evaluation harness, hybrid (image + text + BM25) search with Qdrant, an AI-judged gold set, and LoRA fine-tuning. See `PLAN.md`. | Phases 0-3 done; Phase 4 pilot (20 queries) done; Phase 5: E1/E1b done, rest of the experiment matrix to do |
 
 Data licence: the H&M data is for non-commercial / academic use. No images, thumbnails,
 embeddings or model weights are published in this repository, and the app is meant to run on
@@ -60,11 +60,13 @@ More detail (Docker Qdrant server, options): `app/README.md`.
 
 ```
 app/                text-search app (backend/, frontend/, tools/ for data export and ingest)
-src/lookalike/      research code: data/ (subset, dedupe, splits, relevance), embed/, eval/
+src/lookalike/      research code: data/ (subset, dedupe, splits, relevance), embed/, eval/,
+                    labeling/ (gold-set contact sheets), train/ (LoRA fine-tuning)
 configs/            YAML settings for every script (no hard-coded paths)
 tests/              pytest tests (metrics are checked on small hand-computed examples)
 splits/             product-level train/val/test splits (ids only)
-results/            result CSVs (Phase 2 baselines, Phase 3 hybrid and HNSW)
+gold/               gold-set candidate pools (ids only) and labels with labeler, date, rubric
+results/            result CSVs (baselines, hybrid, HNSW, gold set, LoRA runs)
 PLAN.md             8-phase research plan
 PROGRESS.md         what has been done so far, step by step
 ```
@@ -301,6 +303,39 @@ Limits:
   expected by construction.
 - The CIs are bootstrapped over items and probably too narrow, because colour variants are
   correlated.
-- The gold-set check, which judges by look, is still TBD.
+- The gold-set check (below) uses Claude's grades, which no human has checked.
+
+**Gold-set check** (20 pilot queries, top 10; `python -m lookalike.eval.gold --config
+configs/eval/gold_e1b.yaml`, MLflow experiment `phase5_gold`; 95% bootstrap CIs over queries):
+- The judged pool was extended with E1b's results (D36). Only 16 of E1b's 200 top-10 results
+  were new, and they were graded in round 2. The other 184 were graded in Phase 4, before E1b
+  existed.
+- Every gold score moves slightly from the Phase 4 table, because the new grades enter each
+  query's ideal list.
+
+| system | gold nDCG@10 [95% CI] | gold precision@10 | proxy nDCG@10 (same 20 queries) | MLflow run |
+|---|---|---|---|---|
+| image+text | 0.830 [0.768, 0.880] | 0.475 | 0.544 | `fcb90dc5` |
+| **E1b (fine-tuned image)** | **0.825** [0.764, 0.881] | **0.480** | 0.469 | `2bff9dd9` |
+| fashionclip (frozen image) | 0.747 [0.646, 0.832] | 0.410 | 0.406 | `5a727ead` |
+| dinov2 | 0.731 [0.646, 0.814] | 0.350 | 0.437 | `68aabc66` |
+| clip | 0.688 [0.586, 0.780] | 0.370 | 0.338 | `30786f72` |
+
+All nine systems: `results/gold_e1b.csv`; paired differences: `results/gold_e1b_paired.csv`;
+pool `gold/pool_v2.csv`; labels `gold/labels/claude_rubric_v1_pilot.jsonl` (round 1) and
+`gold/labels/claude_rubric_v1_e1b.jsonl` (round 2).
+
+E1b vs FashionCLIP, paired, nDCG@10: gold **+0.078 [0.030, 0.137]**, proxy +0.062
+[0.014, 0.125]. The fine-tuned image model alone matches image+text fusion on the gold set.
+Limits: only 20 queries, one AI judge with no human check, and round 2 was less blind (D36).
+
+Not done yet (PLAN.md section 9): E2 (hard negatives), E3 (image-text loss), E4 (VLM attributes),
+ablations A1-A3, the full 150-query gold set, and a human check of the AI labels.
+
+**Running on Kaggle.** Training is a resumable CLI:
+`python -m lookalike.train.lora_clip --config configs/train/e1b.yaml`; add `--smoke` for a
+3-step-per-epoch test. Kaggle's preinstalled `torchao` is too old for current `peft` and stops
+the import, so run `pip uninstall -y torchao` first (it is not used). The "UNEXPECTED
+text_model..." load report is normal, because only the vision tower is loaded.
 
 Raw results: `results/lora_e1b.csv`, `results/history_e1b.csv`.

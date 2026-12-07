@@ -268,8 +268,28 @@ test `f5959b5a`, test_unseen `bcd37a57`; full ids in `results/lora_e1b.csv`):
   3. Val peaks at epoch 2 and then falls, so forgetting is still present, only slower.
 - The honest check is the gold set, which still needs E1b's new candidates judged.
 
-### Not done
-- Gold-set check for E1b: extend the pool with its new top-10 candidates, label them, re-score.
+### Gold-set check of E1b (D36)
+- The pilot pool was extended with E1b: 910 judged + 16 new candidates (`gold/pool_v2.csv`).
+  Claude graded the 16 new ones with rubric v1.
+- Gold nDCG@10 over 20 queries:
+  - image+text: 0.830
+  - **E1b: 0.825**
+  - FashionCLIP: 0.747
+  - E1b vs FashionCLIP, paired: **+0.078 [0.030, 0.137]**
+- Unlike the proxy, the gold set does not reward the training rule. So the gain is not only
+  circularity, at least for these 20 queries and this judge.
+- `unjudged@10` = 0.05 for some systems means 1 result in 200 is a tile graded `null` in
+  round 1 (an unreadable close-up). It is not a missing grade.
+
+- Gold MLflow runs (experiment `phase5_gold`): E1b `2bff9dd9`, FashionCLIP `5a727ead`; all in
+  `results/gold_e1b.csv`.
+- Checked locally: `gold/pool_v2.csv` fits both label files (926 tiles), and all 910 round-1
+  candidates kept their tile numbers.
+
+### Not done (Phase 5 exit criteria, PLAN.md section 9)
+- E2 (hard-negative mining), E3 (image-text contrastive), E4 (VLM attributes).
+- Ablations A1-A3 (LoRA rank, sampler, crop augmentation).
+- Interview answers for Phases 4 and 5 (Anas, in his own words).
 
 ---
 
