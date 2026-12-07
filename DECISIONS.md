@@ -258,3 +258,51 @@ can underestimate the label effect. Head words also remove some non-type uses (f
 nDCG@10 without the type words (about 62% of the gain). The printed word list showed misses
 (briefs, sweatshirt, pyjamas, bikini, polo, tunic, trunks, the "T" of "T-shirt"), so 62% is a
 lower bound. A refined list was not run; the gold set is the better next check.
+
+---
+
+## Phase 4 decisions
+
+### D29 [NEW]: gold-set queries and pooling
+**What:** Queries come from the `test` split, one item per product, cycling through product
+types in a seeded random order (seed 42), so the first queries cover different types. For each
+query, the top 10 of eight systems are pooled (FashionCLIP, CLIP, DINOv2, ResNet-50, FashionCLIP
+text, BM25, image+text RRF, attributes), with the query's own product excluded (D11). The gallery
+is the `test` split, as in Phases 2-3. A 20-query **pilot** comes first. The selection is
+prefix-stable, so the pilot is exactly the first 20 queries of the full 150-query set and its
+labels are reused. Output `gold/pool_v1.csv` holds ids only.
+**Why:** TREC-style pooling judges every system on candidates found by all of them, so no system
+is graded only on another system's picks. The attributes system is in the pool even though it is
+circular with the proxy: on the gold set it becomes a fair competitor. The pilot tests the whole
+pipeline (sheets, judging, agreement) cheaply before the full labelling effort.
+**Alternatives:**
+- Random gallery items as candidates: almost all would be grade 0, which wastes judgements.
+- Queries from `test_unseen` too: more coverage, but twice the labelling. Can be added later as
+  a second pool.
+**Open:** systems added later (the Phase 5 LoRA model) must add their top 10 to the pool, and the
+new candidates must be judged. Otherwise their unjudged results count as non-relevant.
+
+### D30 [NEW]: blind contact sheets
+**What:** One JPEG per query and part: the query photo (double size, blue frame) and up to 20
+candidates in a 5-column grid, numbered by tile. Tile numbers are a random permutation seeded by
+(seed, query id). The sheet shows no system names, ranks or catalogue text. Sheets are made on
+Kaggle and never committed.
+**Why:** A judge who can see the rank or the system could favour it, even without meaning to.
+Twenty tiles keep each photo large enough to judge pattern and cut. Seeding per query keeps a
+query's tiles the same whatever other queries are in the run.
+**Alternatives:** One candidate per image pair: easier to judge, but about 20 times more images
+to handle.
+
+### D31 [NEW]: rubric v1 and who labels
+**What:** Grades 0-3 by visual look only (`configs/labeling/rubric_v1.md`); when unsure, the
+lower grade. Claude (the model running this Claude Code session) labels every pooled candidate.
+Each label records the model id, date and rubric file (CLAUDE.md rule 9). A human (the project
+owner doing Phase 4) labels a random sample of about 15-20% of the queries **independently**,
+without seeing Claude's labels. Agreement is reported as Cohen's kappa (weighted and binary at
+grade >= 2).
+**Why:** AI labels make 150 queries feasible; the human sample checks them. The rubric avoids
+catalogue words, so the gold set does not repeat the circular proxy. The gold set is
+evaluation-only and never used for training.
+**Alternatives:**
+- Human-only labelling: about 6,000 judgements is too slow.
+- A paid vision API: costs money (CLAUDE.md rule 7) and adds nothing over this session.

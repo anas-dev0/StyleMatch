@@ -20,7 +20,13 @@ from lookalike.embed.text import build_captions, type_words
 from lookalike.eval.fusion import rank_by_scores, rrf_fuse
 from lookalike.eval.harness import same_product_mask, summarise
 from lookalike.eval.rankings import evaluate_rankings
-from lookalike.eval.run_baselines import align_embeddings, log_to_mlflow, paired_table, split_items
+from lookalike.eval.run_baselines import (
+    align_embeddings,
+    attribute_embeddings,
+    log_to_mlflow,
+    paired_table,
+    split_items,
+)
 from lookalike.index.sparse import BM25, tokenize
 
 
@@ -83,6 +89,8 @@ def signal_ranking(
         docs = [tokenize(c) for c in build_captions(items, spec["fields"], drop)]
         bm25 = BM25(cfg["bm25_k1"], cfg["bm25_b"]).fit(docs)
         return rank_by_scores(bm25.score_matrix(docs, docs), exclude, candidates, min_score=0.0)
+    if spec["kind"] == "attributes":  # Phase 2 one-hot reference; circular with the proxy
+        return rank_by_scores(_cosine(attribute_embeddings(items)), exclude, candidates)
     raise ValueError(f"unknown signal kind: {spec['kind']}")
 
 

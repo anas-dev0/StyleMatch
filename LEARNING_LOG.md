@@ -130,3 +130,34 @@ recall and slower queries. Thresholds are lowered so the graph is really built a
   > _pending_
 - What is RRF and why use it?
   > _pending_
+
+---
+
+## Phase 4: gold set [NEW]
+
+**`configs/labeling/rubric_v1.md`**: the rulebook every judge (Claude or a human) follows. Grades
+0-3 for "how good a look-alike suggestion is this?", judged from the photo only. When unsure,
+pick the lower grade. It is frozen once labelling starts (a change means a v2 file), so every
+label can say which rules it used (CLAUDE.md rule 9). Rejected: a yes/no label (loses the
+difference between "near-identical" and "same kind of item"), and catalogue words in the rubric
+(that would bring back the circular proxy).
+
+**`eval/pooling.py`**: picks the example items ("queries") and collects their candidates. Queries
+are one per product, cycling through product types so no type dominates. For each query, the top
+10 of every system (FashionCLIP, CLIP, DINOv2, ResNet-50, text, BM25, image+text, attributes) are
+merged into one list without duplicates: the "pool". This is how TREC search competitions build
+test sets: every system is judged on items that every system found, not only on one system's
+picks. The candidates get random tile numbers, so the judge cannot tell which system found what
+(blind judging). The query order does not depend on how many queries we ask for, so the 20-query
+pilot is exactly the first 20 of the full 150. Rejected: judging only one system's top 10 (the
+others' results would be unjudged and count as wrong).
+
+**`labeling/contact_sheets.py`**: draws one image per query: the query photo big on the left and
+up to 20 numbered candidate photos on the right. Long pools get several sheets. The sheets
+contain H&M images, so they stay out of git.
+
+**Interview questions** (answer in your own words)
+- Why pooling?
+  > _pending_
+- Why is the gold set kept separate from training labels?
+  > _pending_
