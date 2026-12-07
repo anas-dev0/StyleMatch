@@ -251,8 +251,8 @@ E1b is E1 with lr 1e-5 (D35).
 | 7 | 1.928 | 0.4529 |
 | 8 | 1.937 | 0.4527 |
 
-Proxy nDCG@10 for E1b (epoch 2 adapter) vs FashionCLIP, with paired bootstrap 95% CIs (eval run
-ids TBD, to be read from the downloaded `mlflow.db`):
+Proxy nDCG@10 for E1b (epoch 2 adapter) vs FashionCLIP, with paired bootstrap 95% CIs (eval runs:
+test `f5959b5a`, test_unseen `bcd37a57`; full ids in `results/lora_e1b.csv`):
 
 | split | FashionCLIP | E1b | diff [95% CI] |
 |---|---|---|---|
@@ -270,7 +270,6 @@ ids TBD, to be read from the downloaded `mlflow.db`):
 
 ### Not done
 - Gold-set check for E1b: extend the pool with its new top-10 candidates, label them, re-score.
-- Fill in the eval MLflow run ids; add E1b to README once they are known.
 
 ---
 

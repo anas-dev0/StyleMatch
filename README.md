@@ -277,3 +277,30 @@ top-10 results is a candidate graded `null` (unreadable close-up) and counts as 
 
 Raw results: `results/gold_pilot.csv`, `results/gold_pilot_paired.csv`; pool `gold/pool_v1.csv`;
 labels `gold/labels/claude_rubric_v1_pilot.jsonl`.
+
+## Phase 5: LoRA fine-tuning (in progress)
+
+FashionCLIP's vision tower is fine-tuned with LoRA (1.3% of its weights trainable). Items with the
+same type + colour + pattern in the `train` split count as matches, and the loss is SupCon (D33,
+D34). The epoch is chosen by proxy nDCG@10 on `val`; `test` and `test_unseen` are used only after
+that choice.
+
+- **E1** (lr 1e-4, training run `767e69e6`) did not beat the frozen model on `val` at any epoch, so
+  nothing was tested (D35).
+- **E1b** (lr 1e-5, training run `01dd98f3`) peaked at epoch 2 (val 0.5065 vs 0.4741 frozen).
+
+Proxy nDCG@10 [95% CI] (`python -m lookalike.eval.run_baselines --config configs/eval/lora_e1b.yaml`):
+
+| split | FashionCLIP | E1b | paired diff [95% CI] | MLflow runs (FashionCLIP / E1b) |
+|---|---|---|---|---|
+| test | 0.515 [0.504, 0.525] | **0.544** [0.534, 0.556] | +0.029 [0.026, 0.033] | `664bcd4f` / `f5959b5a` |
+| test_unseen | 0.653 [0.645, 0.660] | **0.679** [0.672, 0.687] | +0.027 [0.025, 0.029] | `7bcc31da` / `bcd37a57` |
+
+Limits:
+- The proxy scores the same attribute rule that E1b was trained on, so part of the gain is
+  expected by construction.
+- The CIs are bootstrapped over items and probably too narrow, because colour variants are
+  correlated.
+- The gold-set check, which judges by look, is still TBD.
+
+Raw results: `results/lora_e1b.csv`, `results/history_e1b.csv`.
