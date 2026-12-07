@@ -226,3 +226,19 @@ collections (100k to 1M vectors) are Phase 6.
 
 Raw results: `results/hybrid_phase3.csv`, `results/hybrid_phase3_paired.csv`,
 `results/hybrid_notype.csv`, `results/hybrid_notype_paired.csv`, `results/hnsw_phase3.csv`.
+
+## Phase 4: gold set (in progress)
+
+The proxy grades a match by catalogue labels (type, colour, pattern). The gold set grades it by
+**how it looks**, from the photos, with a fixed rubric (`configs/labeling/rubric_v1.md`).
+
+- **Pooling:** for each query, the top 10 of 8 systems are merged, so every system is judged on
+  the same candidates (D29).
+- **Blind sheets:** candidates are shown with random numbers; the judge cannot see which system
+  found them (D30).
+- **Judge:** every grade is given by Claude (claude-opus-5-5) following rubric v1. **The labels
+  are not verified by a human** (D32). Gold-set numbers therefore show what Claude, applying the
+  rubric, judges as similar; they are not proof of what shoppers see as similar.
+- **Pilot:** 20 queries, 910 graded candidates (0: 207, 1: 497, 2: 198, 3: 5, unreadable: 3).
+
+System scores on the gold set: TBD (not run yet).

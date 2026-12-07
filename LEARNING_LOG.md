@@ -156,6 +156,14 @@ others' results would be unjudged and count as wrong).
 up to 20 numbered candidate photos on the right. Long pools get several sheets. The sheets
 contain H&M images, so they stay out of git.
 
+**`eval/agreement.py`**: measures how much two judges (Claude and a human) agree on the same
+candidates. Raw agreement (how often the grade is identical) looks good even by luck, because
+most candidates are 1s. Cohen's kappa removes that luck: 1 = perfect, 0 = no better than chance.
+The *quadratic-weighted* kappa punishes a 0-vs-3 disagreement more than a 1-vs-2 one, because
+grades are ordered. The *binary* kappa at grade >= 2 checks the cut the metrics actually use.
+Rejected: raw agreement alone (inflated by chance); Krippendorff's alpha (needed only with more
+than two judges or missing data patterns we do not have).
+
 **Interview questions** (answer in your own words)
 - Why pooling?
   > _pending_

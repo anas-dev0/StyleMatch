@@ -306,3 +306,15 @@ evaluation-only and never used for training.
 **Alternatives:**
 - Human-only labelling: about 6,000 judgements is too slow.
 - A paid vision API: costs money (CLAUDE.md rule 7) and adds nothing over this session.
+
+### D32 [NEW]: no human check of the gold labels (supersedes the human-sample part of D31)
+**What:** The gold set is labelled by Claude only. The one human sample (pilot queries 1, 4, 9)
+was rushed by the judge's own account, so its kappa (0.30) is not reported as a result; the file
+is kept as `gold/labels/human_rubric_v1_pilot_rushed.csv` for the record only. Every gold-set
+number is reported as "judged by Claude (claude-opus-5-5) with rubric v1, not verified by a human".
+**Why:** A careful human sample was judged not worth the time for a personal project. Reporting
+the rushed kappa, or presenting the labels as checked, would be misleading.
+**Alternatives:** A careful human sample of 1-2 queries (about 15-40 minutes) would give a real
+kappa; it can still be added later with `python -m lookalike.eval.agreement`.
+**Consequence:** Gold-set results show what Claude-under-rubric-v1 prefers. They are an
+independent check of the catalogue proxy, but not proof of what shoppers see as similar.

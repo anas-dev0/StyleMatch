@@ -169,6 +169,25 @@ reproduces the bug on the old code.
 
 ---
 
+## Phase 4: gold set (in progress)
+
+### Pilot (20 queries, `test` split)
+- Pool: 20 queries, top 10 of 8 systems merged, 910 candidates (`gold/pool_v1.csv`, made on Kaggle).
+- Claude graded all 910 with rubric v1 (`gold/labels/claude_rubric_v1_pilot.jsonl`):
+  0 = 207, 1 = 497, 2 = 198, 3 = 5, null = 3. A transcription slip (query 724088001, tiles 21-40
+  shifted by one) was found and fixed before the agreement was read.
+- The human judge graded queries 1, 4 and 9 blind (148 candidates; query 8 skipped as unreadable).
+- Agreement (`python -m lookalike.eval.agreement`): raw 0.561, Cohen's kappa 0.295, quadratic
+  kappa 0.394, binary kappa at grade >= 2 0.226. Mean grade Claude 0.97, human 1.41.
+- Most disagreements are Claude 1 vs human 2 (47 of 65).
+- **Not a valid check:** the human judge said afterwards that the sample was rushed, without
+  care for the 1-vs-2 boundary. These kappas measure the rush, not Claude's label quality.
+- Decision (D32): no human check. The rushed file is kept as
+  `gold/labels/human_rubric_v1_pilot_rushed.csv`; gold results are reported as Claude-judged and
+  unverified.
+
+---
+
 ## Text-search app (side project)
 
 **Goal.** A small, finished software project on the same data: type a description, get matching
