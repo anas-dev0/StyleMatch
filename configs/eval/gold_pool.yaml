@@ -40,6 +40,17 @@ systems:
 
 pool_path: gold/pool_v1.csv # ids only, committed
 
+# Step 3: score every system on the graded pool.
+#   python -m lookalike.eval.gold --config configs/eval/gold_pool.yaml
+labels_path: gold/labels/claude_rubric_v1_pilot.jsonl
+labeler: claude-opus-5-5 / rubric_v1 (not human-checked, D32)
+relevance_threshold: 2 # D10
+n_boot: 1000
+reference_system: fashionclip
+results_path: artifacts/results/gold_pilot.csv
+mlflow_tracking_uri: sqlite:///mlflow.db
+mlflow_experiment: phase4_gold
+
 # Contact sheets contain H&M images: never commit them (CLAUDE.md rule 6).
 sheets_dir: /kaggle/working/gold_sheets
 tiles_per_sheet: 20

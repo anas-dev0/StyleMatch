@@ -86,11 +86,9 @@ def build_pool(
     return pd.DataFrame(rows).sort_values(["query_index", "tile"], ignore_index=True)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Build the gold-set candidate pool.")
-    parser.add_argument("--config", required=True)
-    cfg = load_config(parser.parse_args().config)
-
+def compute_rankings(cfg: dict) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
+    """Items of `cfg['split']` and every system's top-`depth` ranking over them (own product
+    excluded). Shared by pooling and by gold-set scoring, so both see the same lists."""
     subset = pd.read_parquet(cfg["subset_path"])
     splits = pd.read_csv(cfg["splits_path"])
     fields = sorted({f for s in cfg["signals"].values() for f in s.get("fields", [])})
@@ -105,7 +103,15 @@ def main() -> None:
         name: system_ranking(signals, per_signal, cfg["depth"], cfg["rrf_k"])
         for name, signals in cfg["systems"].items()
     }
+    return items, rankings
 
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build the gold-set candidate pool.")
+    parser.add_argument("--config", required=True)
+    cfg = load_config(parser.parse_args().config)
+
+    items, rankings = compute_rankings(cfg)
     query_ids = select_queries(items, cfg["n_queries"], cfg["seed"])
     pool = build_pool(rankings, items, query_ids, cfg["depth"], cfg["seed"])
 

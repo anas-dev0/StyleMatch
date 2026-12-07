@@ -164,6 +164,15 @@ grades are ordered. The *binary* kappa at grade >= 2 checks the cut the metrics 
 Rejected: raw agreement alone (inflated by chance); Krippendorff's alpha (needed only with more
 than two judges or missing data patterns we do not have).
 
+**`eval/gold.py`**: grades every search system with the gold labels instead of the catalogue
+proxy. It rebuilds each system's top 10 exactly as pooling did, looks up each result's gold grade
+(via the pool's tile numbers), and computes nDCG@10, precision@10 (share of results graded 2+)
+and the mean grade. It also computes the old proxy nDCG on the same queries, so we can see if the
+two "rulers" rank the systems the same way. A result missing from the pool counts as 0 and is
+reported as "unjudged"; with the same rankings this must be 0, and it proves the pool is complete.
+Rejected: scoring only the judged results and skipping the rest (that rewards systems whose
+results were not judged).
+
 **Interview questions** (answer in your own words)
 - Why pooling?
   > _pending_
