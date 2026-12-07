@@ -363,3 +363,6 @@ rather than at the data or the code. Changing one setting at a time keeps the ca
 **Alternatives (next if E1b also fails):** treat grade-2 pairs (same type, different colour) as
 weak positives, since SupCon currently treats them as full negatives while graded nDCG gives them
 credit; fewer trainable modules (q/v only); fewer epochs.
+**Outcome (2026-12-07, run `01dd98f36495485c8c557d472afc5868`):** E1b worked. Val peaked at
+epoch 2 (0.5065 vs 0.4741 frozen). On test, proxy nDCG@10 was +0.029 [0.026, 0.033] over
+FashionCLIP, and on test_unseen +0.027 [0.025, 0.029]. The gold-set check is pending (PROGRESS.md).

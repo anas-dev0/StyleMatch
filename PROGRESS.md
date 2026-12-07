@@ -236,9 +236,41 @@ reproduces the bug on the old code.
   2. SupCon treats a same-type, different-colour item (proxy grade 2) as a full negative, which
      undoes the ranking that graded nDCG rewards.
 
+### E1b result on Kaggle (2026-12-07, training run `01dd98f36495485c8c557d472afc5868`): positive on the proxy
+E1b is E1 with lr 1e-5 (D35).
+
+| epoch | train loss | val proxy nDCG@10 |
+|---|---|---|
+| 0 (frozen) | n/a | 0.4741 |
+| 1 | 2.540 | 0.4951 |
+| **2 (kept)** | 2.367 | **0.5065** |
+| 3 | 2.205 | 0.4969 |
+| 4 | 2.075 | 0.4729 |
+| 5 | 1.996 | 0.4611 |
+| 6 | 1.954 | 0.4546 |
+| 7 | 1.928 | 0.4529 |
+| 8 | 1.937 | 0.4527 |
+
+Proxy nDCG@10 for E1b (epoch 2 adapter) vs FashionCLIP, with paired bootstrap 95% CIs (eval run
+ids TBD, to be read from the downloaded `mlflow.db`):
+
+| split | FashionCLIP | E1b | diff [95% CI] |
+|---|---|---|---|
+| test | 0.5151 | 0.5445 | +0.0293 [0.0259, 0.0325] |
+| test_unseen | 0.6525 | 0.6794 | +0.0269 [0.0249, 0.0289] |
+
+- This is the first fine-tuned model that beats FashionCLIP. It wins on every metric, on both
+  splits, including product types never seen in training.
+- **Caveats:**
+  1. The proxy uses the same attribute rule that training optimises (D34), so a gain is partly
+     expected by construction.
+  2. Bootstrap over items probably makes the CIs too narrow.
+  3. Val peaks at epoch 2 and then falls, so forgetting is still present, only slower.
+- The honest check is the gold set, which still needs E1b's new candidates judged.
+
 ### Not done
-- A follow-up run (lower learning rate and/or grade-2 pairs as weak positives), chosen on val only.
-- Gold-set check, which only makes sense once a fine-tuned model differs from FashionCLIP.
+- Gold-set check for E1b: extend the pool with its new top-10 candidates, label them, re-score.
+- Fill in the eval MLflow run ids; add E1b to README once they are known.
 
 ---
 
