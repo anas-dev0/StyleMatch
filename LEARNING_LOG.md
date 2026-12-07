@@ -107,6 +107,11 @@ Local mode (`url=None`) is a full scan: fine for tests, useless for measuring HN
 like Phase 2, with a paired bootstrap vs image-only. Systems that use attribute words are
 flagged `circular` (D23).
 
+**Fix in `eval/run_hybrid.py` (D26)**: some items have no description. All the empty texts
+became the same vector, so the text search said these items were perfect matches for each
+other, which is wrong. Now the text signal ignores items with an empty description; the image
+signal still handles them. A test with 4 tiny items checks it, and it fails on the old code.
+
 **`index/hnsw_recall.py`**: HNSW recall@10 vs exact FAISS for several `ef` values, with
 latency. `ef` is how many candidates HNSW keeps while walking the graph: higher means better
 recall and slower queries. Thresholds are lowered so the graph is really built and used, and

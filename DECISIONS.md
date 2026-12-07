@@ -206,3 +206,17 @@ served.
 **Why:** Same reasoning as R5.
 **Open:** CI installs only the base group, so these tests are skipped there. Adding
 `--group index` to the CI sync step would run them; it needs Anas's agreement.
+
+### D26 [NEW]: the text signal skips items with an empty description
+**What:** In the hybrid evaluation, an item whose caption (`detail_desc`) is empty is never
+returned by the dense text signal, and gets no text results as a query. The image signal
+still covers it, so fused systems still rank it. The text signal in `configs/eval/hybrid.yaml`
+lists the caption `fields`; a test checks they match `configs/embed/text.yaml`.
+**Why:** Every empty caption embeds to the same vector, so all such items had cosine 1 with
+each other and became each other's top text matches: a fake signal. BM25 already skipped them
+(`min_score=0`); this makes the dense text signal consistent with it.
+**Alternatives:**
+- Fill empty captions with attribute words: circular with the proxy (D20).
+- Drop these items from the subset: changes the splits and makes Phase 2 results incomparable.
+**Not yet done:** the Qdrant collection (`index/qdrant_store.py`) still stores a text vector
+for these items. That only matters for serving (Phase 6).

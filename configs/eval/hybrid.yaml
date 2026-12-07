@@ -14,7 +14,8 @@ bm25_b: 0.75
 
 signals:
   image: { kind: dense, model: fashionclip } # Phase 2 embeddings, pinned revision
-  text: { kind: dense, model: fashionclip_text_desc } # configs/embed/text.yaml
+  # `fields` must match configs/embed/text.yaml; items with an empty caption are skipped (D26).
+  text: { kind: dense, model: fashionclip_text_desc, fields: [detail_desc] }
   bm25: { kind: bm25, fields: [detail_desc] }
   # Built from the attributes the proxy grades on: reference only, not a competitor.
   attr_bm25:

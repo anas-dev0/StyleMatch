@@ -116,6 +116,36 @@ def test_hybrid_config_is_consistent():
     assert cfg["candidates"] >= max(*cfg["ks"], cfg["ndcg_k"], cfg["map_k"])
 
 
+def test_empty_captions_are_never_matched_by_the_text_signal(tmp_path):
+    # 4 products, one item each. Items 0 and 1 have no description, so their text vectors are
+    # identical (cosine 1). Without the fix they would be each other's top text match.
+    items = pd.DataFrame(
+        {
+            "article_id": [1, 2, 3, 4],
+            "product_code": [10, 20, 30, 40],
+            "detail_desc": [None, "  ", "red dress", "blue dress"],
+        }
+    )
+    emb = np.array([[1.0, 0.0], [1.0, 0.0], [0.9, 0.1], [0.0, 1.0]], dtype=np.float32)
+    d = tmp_path / "text_model"
+    d.mkdir()
+    np.save(d / "embeddings.npy", emb)
+    np.save(d / "ids.npy", items.article_id.to_numpy())
+    spec = {"kind": "dense", "model": "text_model", "fields": ["detail_desc"]}
+    exclude = np.eye(4, dtype=bool)  # own product
+    ranked = run_hybrid.signal_ranking(spec, items, exclude, 3, {"embeddings_root": tmp_path})
+
+    assert (ranked[0] == -1).all() and (ranked[1] == -1).all()  # empty query: no results
+    assert set(ranked[2][ranked[2] >= 0]) == {3}  # never returns items 0 or 1
+    assert set(ranked[3][ranked[3] >= 0]) == {2}
+
+
+def test_text_signal_fields_match_the_text_embedding_config():
+    hybrid = load_config("configs/eval/hybrid.yaml")["signals"]["text"]
+    text = load_config("configs/embed/text.yaml")["models"][hybrid["model"]]
+    assert hybrid["fields"] == text["fields"]
+
+
 def test_unknown_signal_kind_is_rejected():
     with pytest.raises(ValueError):
         run_hybrid.signal_ranking({"kind": "magic"}, pd.DataFrame(), np.zeros((0, 0), bool), 5, {})

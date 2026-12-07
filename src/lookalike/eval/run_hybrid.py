@@ -41,6 +41,16 @@ def _cosine(x: np.ndarray) -> np.ndarray:
     return x @ x.T
 
 
+def empty_caption_mask(items: pd.DataFrame, fields: list[str]) -> np.ndarray:
+    """(n, n) True where the query or the gallery item has an empty caption (D26).
+
+    All empty captions embed to the same vector, so without this they would be each other's
+    nearest neighbours. Such items are neither returned nor given results by the text signal.
+    """
+    empty = np.array([c == "" for c in build_captions(items, fields)])
+    return empty[:, None] | empty[None, :]
+
+
 def signal_ranking(
     spec: dict, items: pd.DataFrame, exclude: np.ndarray, candidates: int, cfg: dict
 ) -> np.ndarray:
@@ -52,6 +62,8 @@ def signal_ranking(
             np.load(root / "ids.npy"),
             items["article_id"].to_numpy(),
         )
+        if spec.get("fields"):  # a text signal: the caption fields it was embedded from
+            exclude = exclude | empty_caption_mask(items, spec["fields"])
         return rank_by_scores(_cosine(emb), exclude, candidates)
     if spec["kind"] == "bm25":
         docs = [tokenize(c) for c in build_captions(items, spec["fields"])]
