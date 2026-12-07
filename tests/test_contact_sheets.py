@@ -64,3 +64,10 @@ def test_cli_writes_one_sheet_per_part(tmp_path, monkeypatch):
 
     names = sorted(p.name for p in (tmp_path / "sheets").iterdir())
     assert names == ["q001_1001_part1.jpg", "q001_1001_part2.jpg", "q002_1004_part1.jpg"]
+
+    # Round 2 of an extended pool: only the new tiles are drawn, in separately named files.
+    pool.assign(round=[1, 2, 1, 1]).to_csv(tmp_path / "pool.csv", index=False)
+    cfg.update(sheets_dir=str(tmp_path / "sheets_r2"), sheets_round=2)
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    cs.main()
+    assert [p.name for p in (tmp_path / "sheets_r2").iterdir()] == ["q001_1001_r2_part1.jpg"]

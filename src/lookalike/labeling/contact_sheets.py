@@ -5,6 +5,8 @@
 One JPEG per query and part: the QUERY photo large on the left, numbered candidate tiles on the
 right (tile numbers from the pool CSV, which are already shuffled). A query with more candidates
 than `tiles_per_sheet` gets several sheets (part 1, 2, ...); each repeats the query photo.
+With `sheets_round: N` in the config, only the candidates added in round N of an extended pool
+are drawn (DECISIONS.md D36), so already-judged tiles are not shown again.
 The sheets contain H&M images: keep them out of git (write them under data/ or /kaggle/working).
 """
 
@@ -98,6 +100,10 @@ def main() -> None:
     cfg = load_config(parser.parse_args().config)
 
     pool = pd.read_csv(cfg["pool_path"])
+    suffix = ""
+    if cfg.get("sheets_round"):  # an extended pool: draw only the candidates added in that round
+        pool = pool[pool["round"] == cfg["sheets_round"]]
+        suffix = f"_r{cfg['sheets_round']}"
     out_dir = Path(cfg["sheets_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     per_sheet, px, cols = cfg["tiles_per_sheet"], cfg["tile_px"], cfg["tile_cols"]
@@ -112,9 +118,9 @@ def main() -> None:
         parts = sheet_parts(list(cands.index), per_sheet)
         for p, tile_numbers in enumerate(parts, start=1):
             tiles = [(t, _open(cfg["images_dir"], int(cands[t]))) for t in tile_numbers]
-            title = f"Query {q_index:03d} (id {qid}) - sheet {p}/{len(parts)}"
+            title = f"Query {q_index:03d} (id {qid}){suffix} - sheet {p}/{len(parts)}"
             sheet = render_sheet(query_img, tiles, px, cols, title)
-            sheet.save(out_dir / f"q{q_index:03d}_{qid}_part{p}.jpg", quality=90)
+            sheet.save(out_dir / f"q{q_index:03d}_{qid}{suffix}_part{p}.jpg", quality=90)
             n_sheets += 1
     print(f"{n_sheets} sheets for {len(queries)} queries written to {out_dir}")
 

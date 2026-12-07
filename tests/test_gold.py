@@ -100,3 +100,35 @@ def test_cli_scores_every_system_with_no_unjudged(tmp_path, monkeypatch):
     unjudged = res[res.metric == "unjudged@3"]["mean"]
     assert (unjudged == 0).all()  # every top-3 result is in the pool
     assert (tmp_path / "results" / "gold_paired.csv").exists()
+
+    # Round 2: add a system, extend the judged pool, judge only the new tiles in a second file.
+    v1_labels = pd.read_csv(tmp_path / "labels.csv")
+    d = tmp_path / "emb" / "other"
+    d.mkdir(parents=True)
+    np.save(d / "embeddings.npy", rng.normal(size=(len(items), 4)).astype(np.float32))
+    np.save(d / "ids.npy", items.article_id.to_numpy())
+    cfg.update(
+        base_pool_path=str(tmp_path / "pool.csv"),
+        pool_path=str(tmp_path / "pool_v2.csv"),
+        labels_path=[str(tmp_path / "labels.csv"), str(tmp_path / "labels_r2.csv")],
+        results_path=str(tmp_path / "results" / "gold_v2.csv"),
+        systems={**cfg["systems"], "other": ["other"]},
+        signals={**cfg["signals"], "other": {"kind": "dense", "model": "other"}},
+    )
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    pooling.main()
+    v2 = pd.read_csv(tmp_path / "pool_v2.csv")
+    kept = v2[v2["round"] == 1].merge(pool, on=["query_id", "candidate_id"])
+    assert (kept.tile_x == kept.tile_y).all() and len(kept) == len(pool)
+    new = v2[v2["round"] == 2]
+    assert len(new) > 0
+    with pytest.raises(ValueError, match="labels do not fit"):  # round 2 not judged yet
+        gold.check_pool_matches_labels(v2, gold.load_all_labels(str(tmp_path / "labels.csv")))
+    new.assign(grade=1)[["query_id", "tile", "grade"]].to_csv(
+        tmp_path / "labels_r2.csv", index=False
+    )
+    gold.main()
+    res = pd.read_csv(tmp_path / "results" / "gold_v2.csv")
+    assert "other" in set(res.system)
+    assert (res[res.metric == "unjudged@3"]["mean"] == 0).all()
+    assert len(v1_labels) + len(new) == len(gold.load_all_labels(cfg["labels_path"]))

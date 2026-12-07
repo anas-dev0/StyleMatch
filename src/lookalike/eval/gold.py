@@ -57,6 +57,12 @@ def check_pool_matches_labels(pool: pd.DataFrame, labels: pd.DataFrame) -> None:
         )
 
 
+def load_all_labels(paths, keep_null: bool = False) -> pd.DataFrame:
+    """One label file or a list of them (an extended pool is judged in rounds, D36)."""
+    paths = [paths] if isinstance(paths, str) else list(paths)
+    return pd.concat([load_labels(p, keep_null=keep_null) for p in paths], ignore_index=True)
+
+
 def score_lists(
     ranked: dict[int, list[int]],
     grades: dict[int, dict[int, float]],
@@ -97,8 +103,8 @@ def main() -> None:
     k, threshold = cfg["depth"], cfg["relevance_threshold"]
 
     pool = pd.read_csv(cfg["pool_path"])
-    check_pool_matches_labels(pool, load_labels(cfg["labels_path"], keep_null=True))
-    grades = gold_grades(pool, load_labels(cfg["labels_path"]))
+    check_pool_matches_labels(pool, load_all_labels(cfg["labels_path"], keep_null=True))
+    grades = gold_grades(pool, load_all_labels(cfg["labels_path"]))
     items, rankings = compute_rankings(cfg)
     article_ids = items["article_id"].to_numpy()
     row_of = {int(a): i for i, a in enumerate(article_ids)}

@@ -2,6 +2,7 @@ import sys
 
 import numpy as np
 import pandas as pd
+import pytest
 import yaml
 
 from lookalike.config import load_config
@@ -73,6 +74,43 @@ def test_tiles_do_not_depend_on_the_other_queries():
     )
 
 
+def _pool(rows):
+    cols = ["query_index", "query_id", "candidate_id", "tile", "best_rank", "systems"]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def test_extend_pool_keeps_judged_tiles_and_appends_new_ones():
+    base = _pool([[1, 7, 10, 2, 1, "a"], [1, 7, 11, 1, 2, "a"], [2, 8, 12, 1, 1, "a"]])
+    full = _pool(
+        [[1, 7, 10, 3, 1, "a;b"], [1, 7, 11, 1, 2, "a"], [1, 7, 13, 2, 1, "b"],
+         [1, 7, 14, 4, 2, "b"], [2, 8, 12, 1, 1, "a;b"]]
+    )  # fmt: skip
+    out = pooling.extend_pool(base, full, seed=0).set_index("candidate_id")
+
+    assert out.loc[10, "tile"] == 2 and out.loc[11, "tile"] == 1  # judged tiles unchanged
+    assert out.loc[10, "systems"] == "a;b"  # system info refreshed from the new pool
+    assert sorted(out.loc[[13, 14], "tile"]) == [3, 4]  # new ones after the last judged tile
+    assert list(out.loc[[10, 11, 12, 13, 14], "round"]) == [1, 1, 1, 2, 2]
+    again = pooling.extend_pool(base, full, seed=0).set_index("candidate_id")
+    pd.testing.assert_frame_equal(out, again)  # seeded
+
+
+def test_extend_pool_refuses_when_a_judged_candidate_disappears():
+    base = _pool([[1, 7, 10, 1, 1, "a"], [1, 7, 11, 2, 1, "a"]])
+    full = _pool([[1, 7, 10, 1, 1, "a"], [1, 7, 13, 2, 1, "b"]])
+    with pytest.raises(ValueError, match="rankings changed"):
+        pooling.extend_pool(base, full, seed=0)
+    with pytest.raises(ValueError, match="different queries"):
+        pooling.extend_pool(base, full.assign(query_id=9), seed=0)
+
+
+def test_extend_pool_continues_rounds():
+    base = _pool([[1, 7, 10, 1, 1, "a"]]).assign(round=2)
+    full = _pool([[1, 7, 10, 1, 1, "a"], [1, 7, 13, 1, 1, "c"]])
+    out = pooling.extend_pool(base, full, seed=0).set_index("candidate_id")
+    assert out.loc[13, "round"] == 3 and out.loc[13, "tile"] == 2
+
+
 def test_cli_writes_a_pool_without_the_query_product(tmp_path, monkeypatch):
     items = make_items()
     items.to_parquet(tmp_path / "subset.parquet")
@@ -117,9 +155,20 @@ def test_cli_writes_a_pool_without_the_query_product(tmp_path, monkeypatch):
         assert group.candidate_id.is_unique
 
 
-def test_gold_pool_config_is_consistent():
-    cfg = load_config("configs/eval/gold_pool.yaml")
+@pytest.mark.parametrize("path", ["configs/eval/gold_pool.yaml", "configs/eval/gold_e1b.yaml"])
+def test_gold_pool_config_is_consistent(path):
+    cfg = load_config(path)
     for signals in cfg["systems"].values():
         assert set(signals) <= set(cfg["signals"])
     assert cfg["candidates"] >= cfg["depth"]
     assert not str(cfg["sheets_dir"]).startswith(("gold", "splits", "results"))  # never in git
+
+
+def test_round_2_config_extends_round_1_unchanged():
+    v1, v2 = load_config("configs/eval/gold_pool.yaml"), load_config("configs/eval/gold_e1b.yaml")
+    assert v2["base_pool_path"] == v1["pool_path"]
+    same = ("split", "n_queries", "depth", "candidates", "rrf_k", "bm25_k1", "bm25_b", "seed")
+    assert all(v1[k] == v2[k] for k in same)
+    assert all(v2["signals"][s] == v1["signals"][s] for s in v1["signals"])
+    assert all(v2["systems"][s] == v1["systems"][s] for s in v1["systems"])
+    assert v1["labels_path"] in v2["labels_path"]

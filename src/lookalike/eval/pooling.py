@@ -11,6 +11,8 @@
    order which system found an item or how high it ranked.
 
 The output CSV holds ids only (no images): query_id, candidate_id, tile, best_rank, systems.
+With `base_pool_path` in the config, an already-judged pool is extended instead (`extend_pool`):
+its tiles are kept, and only the new candidates get new tile numbers (DECISIONS.md D36).
 """
 
 import argparse
@@ -86,6 +88,42 @@ def build_pool(
     return pd.DataFrame(rows).sort_values(["query_index", "tile"], ignore_index=True)
 
 
+def extend_pool(base: pd.DataFrame, full: pd.DataFrame, seed: int) -> pd.DataFrame:
+    """Grow an already-judged pool without moving any of its tiles (DECISIONS.md D36).
+
+    `full` is a fresh pool from the same queries with more systems. Every (query, candidate) of
+    `base` keeps its tile, so existing labels stay valid; its `best_rank` and `systems` are taken
+    from `full`. Candidates new in `full` get the tiles after the query's last base tile, in a
+    seeded random order. Column `round` is 1 for base rows and base's max round + 1 for new ones.
+    Raises if the queries differ or a base candidate is missing from `full` (rankings changed).
+    """
+    if set(base.query_id) != set(full.query_id):
+        raise ValueError("base and new pool have different queries")
+    base_round = base["round"] if "round" in base else pd.Series(1, index=base.index)
+    new_round = int(base_round.max()) + 1
+    base = base.assign(round=base_round)
+    key = ["query_id", "candidate_id"]
+    merged = full.merge(base[[*key, "tile", "round"]], on=key, how="left", suffixes=("_new", ""))
+    missing = len(base) - merged["tile"].notna().sum()
+    if missing:
+        raise ValueError(f"{missing} judged candidates are not in the new pool: rankings changed")
+
+    parts = []
+    for qid, group in merged.groupby("query_id", sort=False):
+        group = group.copy()
+        new = group["tile"].isna()
+        start = int(group.loc[~new, "tile"].max())
+        order = np.random.default_rng([seed, int(qid), new_round]).permutation(int(new.sum()))
+        new_ids = np.sort(group.loc[new, "candidate_id"].to_numpy())
+        tile_of = dict(zip(new_ids, start + 1 + order, strict=True))
+        group.loc[new, "tile"] = group.loc[new, "candidate_id"].map(tile_of)
+        group.loc[new, "round"] = new_round
+        parts.append(group)
+    out = pd.concat(parts).drop(columns="tile_new").astype({"tile": int, "round": int})
+    cols = ["query_index", "query_id", "candidate_id", "tile", "best_rank", "systems", "round"]
+    return out[cols].sort_values(["query_index", "tile"], ignore_index=True)
+
+
 def compute_rankings(cfg: dict) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
     """Items of `cfg['split']` and every system's top-`depth` ranking over them (own product
     excluded). Shared by pooling and by gold-set scoring, so both see the same lists."""
@@ -114,6 +152,11 @@ def main() -> None:
     items, rankings = compute_rankings(cfg)
     query_ids = select_queries(items, cfg["n_queries"], cfg["seed"])
     pool = build_pool(rankings, items, query_ids, cfg["depth"], cfg["seed"])
+    if cfg.get("base_pool_path"):  # grow a judged pool: old tiles keep their numbers (D36)
+        base = pd.read_csv(cfg["base_pool_path"])
+        pool = extend_pool(base, pool, cfg["seed"])
+        new = pool[pool["round"] > (base["round"].max() if "round" in base else 1)]
+        print(f"extending {cfg['base_pool_path']}: {len(base)} judged + {len(new)} new candidates")
 
     out = Path(cfg["pool_path"])
     out.parent.mkdir(parents=True, exist_ok=True)

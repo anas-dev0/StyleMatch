@@ -1,0 +1,64 @@
+# Gold set, round 2: add the fine-tuned E1b model to the judged pilot pool (DECISIONS.md D36).
+# Same queries, depth and systems as gold_pool.yaml, plus fashionclip_lora_e1b. The judged pool
+# (round 1) keeps its tiles; only candidates new to E1b get new tiles and new sheets.
+# Paths are for Kaggle; run from the repo root.
+#
+#   python -m lookalike.eval.pooling --config configs/eval/gold_e1b.yaml          # pool_v2.csv
+#   python -m lookalike.labeling.contact_sheets --config configs/eval/gold_e1b.yaml   # round 2 only
+#   (judge the sheets -> gold/labels/claude_rubric_v1_e1b.jsonl)
+#   python -m lookalike.eval.gold --config configs/eval/gold_e1b.yaml
+subset_path: data/processed/subset.parquet
+splits_path: splits/splits_v1.csv
+embeddings_root: artifacts/embeddings
+images_dir: /kaggle/input/competitions/h-and-m-personalized-fashion-recommendations/images
+
+split: test
+n_queries: 20 # the pilot queries
+depth: 10
+candidates: 100
+rrf_k: 60
+bm25_k1: 1.2
+bm25_b: 0.75
+seed: 42
+
+signals:
+  fashionclip: { kind: dense, model: fashionclip }
+  clip: { kind: dense, model: clip }
+  dinov2: { kind: dense, model: dinov2 }
+  resnet50: { kind: dense, model: resnet50 }
+  text: { kind: dense, model: fashionclip_text_desc, fields: [detail_desc] }
+  bm25: { kind: bm25, fields: [detail_desc] }
+  attributes: { kind: attributes }
+  fashionclip_lora_e1b: { kind: dense, model: fashionclip_lora_e1b } # Phase 5, D35
+
+systems:
+  fashionclip: [fashionclip]
+  clip: [clip]
+  dinov2: [dinov2]
+  resnet50: [resnet50]
+  text: [text]
+  bm25: [bm25]
+  image+text: [fashionclip, text]
+  attributes: [attributes]
+  fashionclip_lora_e1b: [fashionclip_lora_e1b]
+
+base_pool_path: gold/pool_v1.csv # judged in round 1; its tiles must not move
+pool_path: gold/pool_v2.csv # ids only, committed
+
+labels_path:
+  - gold/labels/claude_rubric_v1_pilot.jsonl # round 1
+  - gold/labels/claude_rubric_v1_e1b.jsonl # round 2: E1b's new candidates
+labeler: claude-opus-5-5 / rubric_v1 (not human-checked, D32)
+relevance_threshold: 2
+n_boot: 1000
+reference_system: fashionclip
+results_path: artifacts/results/gold_e1b.csv
+mlflow_tracking_uri: sqlite:///mlflow.db
+mlflow_experiment: phase5_gold
+
+# Contact sheets contain H&M images: never commit them (CLAUDE.md rule 6).
+sheets_dir: /kaggle/working/gold_sheets_e1b
+sheets_round: 2
+tiles_per_sheet: 20
+tile_cols: 5
+tile_px: 220

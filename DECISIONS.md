@@ -366,3 +366,21 @@ credit; fewer trainable modules (q/v only); fewer epochs.
 **Outcome (2026-12-07, run `01dd98f36495485c8c557d472afc5868`):** E1b worked. Val peaked at
 epoch 2 (0.5065 vs 0.4741 frozen). On test, proxy nDCG@10 was +0.029 [0.026, 0.033] over
 FashionCLIP, and on test_unseen +0.027 [0.025, 0.029]. The gold-set check is pending (PROGRESS.md).
+
+### D36 [NEW]: the gold pool grows in rounds; judged tiles never move
+**What:**
+- To score E1b on the gold set, the pilot pool is rebuilt with E1b added as a ninth system
+  (`configs/eval/gold_e1b.yaml`). Every candidate judged in round 1 keeps its tile number.
+  E1b's new candidates get the next tile numbers per query, in a seeded random order, marked
+  `round = 2` in `gold/pool_v2.csv`.
+- Sheets are drawn for round 2 only. They are judged with rubric v1 into
+  `gold/labels/claude_rubric_v1_e1b.jsonl`, and scoring reads both label files.
+- The extension refuses to run if any judged candidate is missing from the rebuilt pool,
+  because that would mean the old rankings changed.
+**Why:** labels are keyed by (query, tile). Re-numbering would throw away 910 judgements, and
+leaving E1b's new results ungraded would count them as misses and bias E1b downward.
+**Cost to blindness (stated):** every round-2 tile was found by E1b, and none of the other
+systems found it. The judge cannot see which system ranked which tile, but does know that this
+round only holds candidates new to E1b. Round 1 had no such signal.
+**Alternatives:** re-judge a fully re-shuffled pool (blind, but about 1,000 judgements again);
+score E1b with its unjudged results counted as 0 (biased against the new model).

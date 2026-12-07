@@ -209,3 +209,14 @@ already knows, and the "adapter" file is a few MB. fp16 with a gradient scaler o
 bf16). Every epoch: embed the `val` split and score it; keep the best epoch; save a checkpoint
 that can resume. Rejected: full fine-tuning (more memory, overfits 9k images easily); training
 only a new linear head (cannot change what the image tower looks at).
+
+### Gold pool, round 2 (`pooling.extend_pool`) [NEW]
+- **What:** adds a new model's top-10 results to the already-judged pool. Old candidates keep
+  their tile numbers; only new ones get new numbers and new sheets.
+- **Why:** grades are stored as "query X, tile N". If tiles moved, every old grade would point
+  at the wrong photo. If the new model's unseen results were left ungraded, they would count
+  as misses and make it look worse than it is.
+- **Price:** the judge knows that round-2 tiles are new to the fine-tuned model, so round 2 is
+  less blind than round 1 (D36).
+- **Rejected:** re-shuffling and re-judging the whole pool, which is fully blind but means about
+  1,000 judgements again.
