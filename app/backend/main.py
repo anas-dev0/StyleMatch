@@ -20,6 +20,17 @@ def build_app():
     qd = settings["qdrant"]
     client, _ = make_client(qd.get("url"), data_dir / "qdrant")
     store = QdrantStore(client, qd["collection"])  # fails clearly if `ingest` was not run
+    lookalike_store, lookalike_model = None, None
+    lookalike = settings.get("lookalike")
+    if lookalike:
+        lookalike_model = lookalike["model"]
+        if client.collection_exists(lookalike["collection"]):
+            lookalike_store = QdrantStore(client, lookalike["collection"])
+        else:
+            print(
+                f"Collection '{lookalike['collection']}' not found: running without "
+                "'More like this'. Export lookalike_embeddings.npy and rerun app.tools.ingest."
+            )
     model = settings["model"]
     encoder = TextEncoder(model["hf_id"], model.get("revision"))
     return create_app(
@@ -29,4 +40,6 @@ def build_app():
         default_k=settings["default_k"],
         max_k=settings["max_k"],
         min_score=settings.get("min_score"),
+        lookalike_store=lookalike_store,
+        lookalike_model=lookalike_model or "none",
     )

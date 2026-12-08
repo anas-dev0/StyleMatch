@@ -116,3 +116,14 @@ def test_embedded_mode_persists_to_disk(data, tmp_path):
     client.close()
     reopened, _ = make_client(path=tmp_path / "q")
     assert len(QdrantStore(reopened, "t")) == 20
+
+
+def test_vector_lookup_matches_brute_force_and_is_none_for_unknown_ids(stores, data):
+    qdrant, exact = stores
+    _, ids, _ = data
+    for article_id in ids[:5]:
+        got = qdrant.vector(int(article_id))
+        np.testing.assert_allclose(got, exact.vector(int(article_id)), atol=1e-6)
+        assert np.linalg.norm(got) == pytest.approx(1.0, abs=1e-5)  # cosine: stored at length 1
+    assert qdrant.vector(10**9 + 7) is None
+    assert exact.vector(10**9 + 7) is None

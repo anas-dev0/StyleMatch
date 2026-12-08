@@ -16,6 +16,13 @@ qdrant:
   url: null
   collection: fashion_items
 
+# "More like this" (photo -> photos) with the fine-tuned E1b image vectors (Phase 5, D37).
+# Text search keeps the original FashionCLIP vectors above: E1b changed only the image tower.
+# Remove this block to run without it.
+lookalike:
+  model: fashionclip_lora_e1b # name of the embeddings (configs/embed/lora.yaml)
+  collection: fashion_items_e1b
+
 default_k: 12 # results per search when the request does not say
 max_k: 50
 
@@ -29,6 +36,7 @@ export:
   images_dir: /kaggle/input/competitions/h-and-m-personalized-fashion-recommendations/images
   subset_path: data/processed/subset.parquet
   embeddings_dir: artifacts/embeddings/fashionclip
+  lookalike_embeddings_dir: artifacts/embeddings/fashionclip_lora_e1b
   thumb_max_side: 256 # longest side in pixels
   jpeg_quality: 80
   num_workers: 4

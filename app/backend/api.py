@@ -2,12 +2,19 @@
 
 `store` is a vector store (QdrantStore or BruteForceStore) and `encoder` is anything with
 `.encode(text) -> vector`, so tests can plug in fakes.
+
+Two searches, two vector spaces:
+- `POST /search` (text -> photos): the text goes through FashionCLIP's text tower and is compared
+  with the *original* FashionCLIP image vectors (`store`). Those two towers were trained together.
+- `GET /similar/{article_id}` (photo -> photos, "More like this"): the item's vector from the
+  *fine-tuned* E1b image tower (`lookalike_store`) is compared with every other E1b vector. E1b only
+  changed the image tower, so its vectors are not used for text queries (DECISIONS.md D37).
 """
 
 import time
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -53,6 +60,33 @@ class SearchResponse(BaseModel):
     results: list[SearchResult]
 
 
+class SimilarResponse(BaseModel):
+    article_id: int  # the item whose look-alikes these are
+    model: str  # which vectors were used, e.g. fashionclip_lora_e1b
+    took_ms: float
+    results: list[SearchResult]
+
+
+def to_results(hits) -> list[SearchResult]:
+    return [
+        SearchResult(
+            rank=rank,
+            article_id=hit.article_id,
+            score=round(hit.score, 4),
+            name=hit.name,
+            product_type=hit.product_type,
+            colour=hit.colour,
+            description=hit.description,
+            image_url=thumbnail_url(hit.article_id),
+        )
+        for rank, hit in enumerate(hits, start=1)
+    ]
+
+
+def elapsed_ms(start: float) -> float:
+    return round((time.perf_counter() - start) * 1000, 1)
+
+
 def create_app(
     store,
     encoder,
@@ -62,14 +96,24 @@ def create_app(
     max_k: int = 50,
     min_score: float | None = None,
     frontend_dir: str | Path = FRONTEND_DIR,
+    lookalike_store=None,
+    lookalike_model: str = "fashionclip_lora_e1b",
 ) -> FastAPI:
-    """`min_score`: results whose cosine score is below it are dropped, so a query unrelated to
-    the catalogue returns nothing instead of the "least bad" items. None keeps everything."""
-    app = FastAPI(title="LookAlike text search")
+    """`min_score`: text-search results whose cosine score is below it are dropped, so a query
+    unrelated to the catalogue returns nothing instead of the "least bad" items. None keeps
+    everything. It was chosen on text-to-image scores (D19), so `/similar` does not use it.
+
+    `lookalike_store`: a store of fine-tuned image vectors for `/similar`. None turns it off
+    (the endpoint answers 503 and the page hides the button)."""
+    app = FastAPI(title="LookAlike search")
 
     @app.get("/health")
     def health() -> dict:
-        return {"status": "ok", "n_items": len(store)}
+        return {
+            "status": "ok",
+            "n_items": len(store),
+            "lookalike_model": lookalike_model if lookalike_store is not None else None,
+        }
 
     @app.get("/facets")
     def facets() -> dict[str, list[str]]:
@@ -87,21 +131,32 @@ def create_app(
         )
         if min_score is not None:
             hits = [hit for hit in hits if hit.score >= min_score]
-        results = [
-            SearchResult(
-                rank=rank,
-                article_id=hit.article_id,
-                score=round(hit.score, 4),
-                name=hit.name,
-                product_type=hit.product_type,
-                colour=hit.colour,
-                description=hit.description,
-                image_url=thumbnail_url(hit.article_id),
-            )
-            for rank, hit in enumerate(hits, start=1)
-        ]
-        took = round((time.perf_counter() - start) * 1000, 1)
-        return SearchResponse(query=req.query, took_ms=took, results=results)
+        return SearchResponse(query=req.query, took_ms=elapsed_ms(start), results=to_results(hits))
+
+    @app.get("/similar/{article_id}", response_model=SimilarResponse)
+    def similar(
+        article_id: int,
+        k: int | None = Query(default=None, ge=1),
+        product_type: str | None = Query(default=None, max_length=100),
+        colour: str | None = Query(default=None, max_length=100),
+    ) -> SimilarResponse:
+        """Items that look like `article_id`, best first, the item itself left out."""
+        if lookalike_store is None:
+            raise HTTPException(503, "look-alike vectors not loaded (see app/README.md)")
+        start = time.perf_counter()
+        query_vec = lookalike_store.vector(article_id)
+        if query_vec is None:
+            raise HTTPException(404, f"article {article_id} is not in the index")
+        k = min(k or default_k, max_k)
+        # Ask for one extra: the item is its own best match (cosine 1) and is then dropped.
+        hits = lookalike_store.search(query_vec, k + 1, product_type=product_type, colour=colour)
+        hits = [hit for hit in hits if hit.article_id != article_id][:k]
+        return SimilarResponse(
+            article_id=article_id,
+            model=lookalike_model,
+            took_ms=elapsed_ms(start),
+            results=to_results(hits),
+        )
 
     @app.get("/", include_in_schema=False)
     def home() -> FileResponse:

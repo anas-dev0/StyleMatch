@@ -87,6 +87,14 @@ class QdrantStore:
     def __len__(self) -> int:
         return self.client.count(self.collection, exact=True).count
 
+    def vector(self, article_id: int) -> np.ndarray | None:
+        """The stored vector of an item (Qdrant scales vectors to length 1 for cosine on
+        insert), or None if the item is not in the collection."""
+        points = self.client.retrieve(self.collection, ids=[int(article_id)], with_vectors=True)
+        if not points:
+            return None
+        return np.asarray(points[0].vector, dtype=np.float32)
+
     def search(
         self,
         query_vec: np.ndarray,

@@ -388,3 +388,19 @@ score E1b with its unjudged results counted as 0 (biased against the new model).
 `gold/labels/claude_rubric_v1_e1b.jsonl`). E1b's gold nDCG@10 is 0.825 vs FashionCLIP 0.747,
 paired +0.078 [0.030, 0.137] over 20 queries. 184 of its 200 top-10 results were graded before
 E1b existed, so the less-blind round 2 has limited room to bias the result.
+
+### D37 [NEW]: the app uses E1b for "More like this", not for text search
+**What:** The app gets a second search, `GET /similar/{article_id}` (a "More like this" button on
+each result). It compares the item's E1b image vector with every other E1b vector, in a second
+Qdrant collection (`fashion_items_e1b`). Text search (`POST /search`) is unchanged: FashionCLIP's
+text tower against the original FashionCLIP image vectors. The item itself is left out of its
+own results. Its colour variants are kept (the app has no `product_code`), unlike evaluation (D11).
+`min_score` is not applied to `/similar`: it was set on text-to-image scores (D19).
+**Why:** E1b fine-tuned only the image tower, with an image-to-image loss (D33-D34), and every
+E1b number (proxy and gold) measures photo-to-photo search. The text tower was not trained with
+it, so pairing it with E1b image vectors is an untested combination. It could be better or
+worse, and no number says which. "More like this" is exactly the task E1b was measured on.
+**Alternatives:** replace the app's image vectors with E1b's (text search on an unmeasured
+pairing); one collection with two named vectors (cleaner in Qdrant, but changes the existing
+collection schema and needs a full re-ingest; two collections leave text search untouched);
+image upload (needs the adapter and a GPU-or-slow-CPU model on the laptop; later, Phase 6).

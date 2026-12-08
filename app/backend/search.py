@@ -1,9 +1,9 @@
 """Item records and an exact (brute-force) vector search.
 
 The app talks to a "store": anything with `search(query_vec, k, product_type, colour)`,
-`facets()` and `len()`. `QdrantStore` (qdrant_store.py) is the real one. `BruteForceStore` here
-computes every similarity with NumPy. It is the reference the Qdrant results are tested
-against, and a fallback for tiny setups.
+`vector(article_id)`, `facets()` and `len()`. `QdrantStore` (qdrant_store.py) is the real one.
+`BruteForceStore` here computes every similarity with NumPy. It is the reference the Qdrant
+results are tested against, and a fallback for tiny setups.
 """
 
 from dataclasses import dataclass
@@ -54,6 +54,21 @@ def read_export(data_dir: str | Path) -> tuple[np.ndarray, np.ndarray, pd.DataFr
     return np.load(files["embeddings.npy"]), np.load(files["ids.npy"]), items
 
 
+LOOKALIKE_FILE = "lookalike_embeddings.npy"
+
+
+def read_lookalike(data_dir: str | Path, n_items: int) -> np.ndarray | None:
+    """The fine-tuned (E1b) image vectors, row i = the same item as row i of ids.npy.
+    None if the export has no such file (the app then runs without "More like this")."""
+    path = Path(data_dir) / LOOKALIKE_FILE
+    if not path.exists():
+        return None
+    emb = np.load(path)
+    if emb.ndim != 2 or len(emb) != n_items:
+        raise ValueError(f"{path.name} has shape {emb.shape}, expected {n_items} rows")
+    return emb
+
+
 def unit(x: np.ndarray) -> np.ndarray:
     """Scale each row to length 1, so a dot product between two rows is their cosine."""
     norm = np.linalg.norm(x, axis=-1, keepdims=True)
@@ -87,6 +102,7 @@ class BruteForceStore:
             raise KeyError(f"{len(missing)} items have no metadata, e.g. {sorted(missing)[:3]}")
         self._emb = unit(embeddings)
         self.article_ids = article_ids
+        self._row = {int(a): i for i, a in enumerate(article_ids)}
         self._items = items.set_index("article_id").loc[article_ids][TEXT_COLUMNS]
 
     def __len__(self) -> int:
@@ -95,6 +111,11 @@ class BruteForceStore:
     @property
     def dim(self) -> int:
         return self._emb.shape[1]
+
+    def vector(self, article_id: int) -> np.ndarray | None:
+        """The stored (unit-length) vector of an item, or None if the item is not indexed."""
+        row = self._row.get(int(article_id))
+        return None if row is None else self._emb[row].copy()
 
     def search(
         self,

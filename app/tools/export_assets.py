@@ -3,7 +3,8 @@
     python -m app.tools.export_assets --config configs/app/app.yaml --out /kaggle/working/app_data
 
 Writes thumbs/<article_id>.jpg (small previews), metadata.csv (names for display),
-embeddings.npy and ids.npy (FashionCLIP image vectors). Safe to rerun: finished thumbnails are
+embeddings.npy and ids.npy (FashionCLIP image vectors), and lookalike_embeddings.npy (fine-tuned
+E1b image vectors, if `lookalike_embeddings_dir` is set). Safe to rerun: finished thumbnails are
 skipped. The result is derived from H&M images: keep it local, never publish it (DECISIONS D6).
 """
 
@@ -58,6 +59,18 @@ def build_metadata(articles: pd.DataFrame, ids: np.ndarray) -> pd.DataFrame:
     return out[METADATA_COLUMNS]
 
 
+def copy_aligned_embeddings(emb_dir: Path, ids: np.ndarray, dst: Path) -> None:
+    """Copy `emb_dir/embeddings.npy` to `dst` after checking its rows are the items `ids`, in
+    the same order. The app pairs row i of every vector file with row i of ids.npy, so a
+    different order would silently attach vectors to the wrong photos."""
+    emb_ids = np.load(emb_dir / "ids.npy")
+    if not np.array_equal(ids, emb_ids):
+        raise ValueError(
+            f"ids in {emb_dir} differ from the subset: they must be the same, same order"
+        )
+    shutil.copy(emb_dir / "embeddings.npy", dst)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Export thumbnails, metadata and vectors.")
     parser.add_argument("--config", required=True)
@@ -73,8 +86,7 @@ def main() -> None:
 
     ids = pd.read_parquet(ex["subset_path"])["article_id"].to_numpy().astype(np.int64)
     emb_dir = Path(ex["embeddings_dir"])
-    emb_ids = np.load(emb_dir / "ids.npy")
-    if not np.array_equal(ids, emb_ids):
+    if not np.array_equal(ids, np.load(emb_dir / "ids.npy")):  # fail before the slow thumbnails
         raise ValueError("embedding ids differ from the subset: they must be the same, same order")
 
     articles = pd.read_csv(Path(ex["raw_dir"]) / "articles.csv", usecols=METADATA_COLUMNS)
@@ -95,7 +107,11 @@ def main() -> None:
             if done % 2000 == 0:
                 print(f"thumbnails: {done}/{len(ids)}")
 
-    shutil.copy(emb_dir / "embeddings.npy", out / "embeddings.npy")
+    copy_aligned_embeddings(emb_dir, ids, out / "embeddings.npy")
+    if ex.get("lookalike_embeddings_dir"):
+        copy_aligned_embeddings(
+            Path(ex["lookalike_embeddings_dir"]), ids, out / "lookalike_embeddings.npy"
+        )
     np.save(out / "ids.npy", ids)
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     print(f"Wrote {len(ids)} items to {out}: {size / 1e6:.0f} MB in total")

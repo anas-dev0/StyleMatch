@@ -1,7 +1,12 @@
 import numpy as np
 import pandas as pd
 import pytest
-from app.tools.export_assets import build_metadata, make_thumbnail, thumbnail_size
+from app.tools.export_assets import (
+    build_metadata,
+    copy_aligned_embeddings,
+    make_thumbnail,
+    thumbnail_size,
+)
 
 
 def test_thumbnail_size_by_hand():
@@ -50,3 +55,16 @@ def test_build_metadata_follows_the_requested_order_without_duplicates():
 def test_build_metadata_raises_for_unknown_ids():
     with pytest.raises(KeyError):
         build_metadata(ARTICLES, np.array([1, 99]))
+
+
+def test_copy_aligned_embeddings_refuses_a_different_item_order(tmp_path):
+    src = tmp_path / "e1b"
+    src.mkdir()
+    emb = np.arange(6, dtype=np.float32).reshape(3, 2)
+    np.save(src / "embeddings.npy", emb)
+    np.save(src / "ids.npy", np.array([1, 2, 3]))
+    copy_aligned_embeddings(src, np.array([1, 2, 3]), tmp_path / "out.npy")
+    np.testing.assert_array_equal(np.load(tmp_path / "out.npy"), emb)
+    with pytest.raises(ValueError):  # same items, other order: rows would hit the wrong photos
+        copy_aligned_embeddings(src, np.array([2, 1, 3]), tmp_path / "bad.npy")
+    assert not (tmp_path / "bad.npy").exists()

@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from app.backend.search import BruteForceStore, items_table, read_export
+from app.backend.search import BruteForceStore, items_table, read_export, read_lookalike
 
 # Three items in 2-D: item 10 points along x, item 20 along y, item 30 diagonally.
 IDS = np.array([10, 20, 30])
@@ -103,3 +103,18 @@ def test_read_export_reads_the_files_and_explains_what_is_missing(tmp_path):
     assert emb.shape == (3, 2)
     assert list(ids) == [10, 20, 30]
     assert "colour" in items.columns
+
+
+def test_vector_returns_the_unit_length_row_of_that_item():
+    store = make_store()
+    np.testing.assert_allclose(store.vector(20), [0.0, 1.0])  # [0, 5] scaled to length 1
+    np.testing.assert_allclose(store.vector(30), [2**-0.5, 2**-0.5])
+    assert store.vector(99) is None  # has metadata but is not indexed
+
+
+def test_read_lookalike_is_optional_and_checks_the_row_count(tmp_path):
+    assert read_lookalike(tmp_path, 3) is None  # no file: the app runs without it
+    np.save(tmp_path / "lookalike_embeddings.npy", np.ones((3, 4), dtype=np.float32))
+    assert read_lookalike(tmp_path, 3).shape == (3, 4)
+    with pytest.raises(ValueError):
+        read_lookalike(tmp_path, 5)  # one vector per item in ids.npy, or nothing

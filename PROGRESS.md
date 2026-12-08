@@ -346,6 +346,16 @@ catalogue photos. Built separately from the research track so it could be comple
   "asdfghjkl" returned nothing at 0.30, while "red floral summer dress" and "black leather boots"
   returned items. Anas also ran the app himself and reported that it works.
 
+### "More like this" with E1b (D37, branch `phase-6-app-lookalike`)
+- `GET /similar/{article_id}` + a button on every result card: photo-to-photo search on the
+  fine-tuned E1b vectors, in a second Qdrant collection `fashion_items_e1b`. Text search is
+  unchanged (original FashionCLIP vectors), because E1b changed only the image tower.
+- Export writes `lookalike_embeddings.npy` after checking its ids match the subset in order;
+  ingest loads it if present; the app hides the button if the collection is missing.
+- Verified: unit tests (both stores, the item itself left out, filters, k cap, 404/422/503,
+  export order check). NOT yet verified: a run on the real data, because the E1b embeddings
+  are on Kaggle and `app_data` must be re-exported first.
+
 ### What was NOT verified
 - Search quality. There is no labelled text-query set, so no accuracy number exists; only hand-tried
   examples.

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LookAlike text search</title>
+  <title>LookAlike search</title>
   <style>
     :root { --bg:#fafafa; --card:#fff; --text:#1a1a1a; --muted:#6b6b6b; --line:#e3e3e3; --accent:#2b59c3; }
     @media (prefers-color-scheme: dark) {
@@ -30,12 +30,15 @@
     .card div { padding:8px 10px; font-size:.85rem; }
     .name { font-weight:600; }
     .meta { color:var(--muted); }
+    .card button.more { margin-top:6px; padding:6px 10px; font-size:.8rem; width:100%; }
   </style>
 </head>
 <body>
 <main>
-  <h1>LookAlike text search</h1>
-  <p class="sub">Describe a clothing item; FashionCLIP finds the closest catalogue photos.</p>
+  <h1>LookAlike search</h1>
+  <p class="sub">Describe a clothing item; FashionCLIP finds the closest catalogue photos.
+    <span id="more-help" hidden>Click <b>More like this</b> on a result to find look-alikes
+    with the fine-tuned model.</span></p>
   <form id="form">
     <input id="q" placeholder="e.g. black floral summer dress" autocomplete="off" autofocus>
     <button id="go" type="submit">Search</button>
@@ -69,6 +72,21 @@
     fill(colourSel, f.colour);
   }).catch(() => {});  // filters are optional: search still works without them
 
+  let lookalikeModel = null;  // set if the server has fine-tuned vectors loaded
+  fetch("/health").then((r) => r.json()).then((h) => {
+    lookalikeModel = h.lookalike_model;
+    document.getElementById("more-help").hidden = !lookalikeModel;
+  }).catch(() => {});
+
+  function filters() {
+    return { product_type: typeSel.value || null, colour: colourSel.value || null };
+  }
+
+  function show(results, emptyText, doneText) {
+    grid.replaceChildren(...results.map(card));
+    statusEl.textContent = results.length ? doneText : emptyText;
+  }
+
   function card(r) {
     const el = document.createElement("div");
     el.className = "card";
@@ -84,8 +102,36 @@
     meta.className = "meta";
     meta.textContent = `${r.product_type} · ${r.colour} · ${r.score.toFixed(3)}`;
     info.append(name, meta);
+    if (lookalikeModel) {
+      const more = document.createElement("button");
+      more.className = "more";
+      more.type = "button";
+      more.textContent = "More like this";
+      more.addEventListener("click", () => moreLikeThis(r));
+      info.append(more);
+    }
     el.append(img, info);
     return el;
+  }
+
+  async function moreLikeThis(item) {
+    statusEl.textContent = "Finding look-alikes...";
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters())) if (value) params.set(key, value);
+    try {
+      const res = await fetch(`/similar/${item.article_id}?${params}`);
+      if (!res.ok) throw new Error(`server answered ${res.status}`);
+      const data = await res.json();
+      show(
+        data.results,
+        "No look-alikes match the selected filters.",
+        `Look-alikes of "${item.name}" (${item.product_type}, ${item.colour}), ` +
+          `model ${data.model}: ${data.results.length} results in ${data.took_ms} ms`,
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      statusEl.textContent = `Look-alike search failed: ${err.message}`;
+    }
   }
 
   form.addEventListener("submit", async (event) => {
@@ -98,18 +144,15 @@
       const res = await fetch("/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query,
-          product_type: typeSel.value || null,
-          colour: colourSel.value || null,
-        }),
+        body: JSON.stringify({ query, ...filters() }),
       });
       if (!res.ok) throw new Error(`server answered ${res.status}`);
       const data = await res.json();
-      grid.replaceChildren(...data.results.map(card));
-      statusEl.textContent = data.results.length
-        ? `${data.results.length} results in ${data.took_ms} ms`
-        : "No matching items. Try describing a piece of clothing, a shoe or an accessory.";
+      show(
+        data.results,
+        "No matching items. Try describing a piece of clothing, a shoe or an accessory.",
+        `${data.results.length} results in ${data.took_ms} ms`,
+      );
     } catch (err) {
       statusEl.textContent = `Search failed: ${err.message}`;
     } finally {

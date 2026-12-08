@@ -1,5 +1,8 @@
 """Load the exported vectors and item fields into Qdrant.
 
+Two collections: `qdrant.collection` holds the original FashionCLIP image vectors (text search),
+`lookalike.collection` the fine-tuned E1b vectors ("More like this"), if the export has them.
+
     python -m app.tools.ingest --config configs/app/app.yaml            # add / refresh
     python -m app.tools.ingest --config configs/app/app.yaml --recreate # empty it first
 
@@ -11,7 +14,7 @@ before starting the API, not while it is running.
 import argparse
 
 from app.backend.qdrant_store import ingest, make_client
-from app.backend.search import read_export
+from app.backend.search import LOOKALIKE_FILE, read_export, read_lookalike
 from app.backend.settings import load_settings
 
 
@@ -37,6 +40,22 @@ def main() -> None:
     )
     where = qd.get("url") or str(data_dir / "qdrant")
     print(f"Collection '{qd['collection']}' at {where} now holds {total} items.")
+
+    lookalike = settings.get("lookalike")
+    lookalike_emb = read_lookalike(data_dir, len(ids)) if lookalike else None
+    if lookalike_emb is None:
+        print(f"No {LOOKALIKE_FILE} in {data_dir} (or no `lookalike` in the config): skipped.")
+        return
+    total = ingest(
+        client,
+        lookalike["collection"],
+        lookalike_emb,
+        ids,
+        items,
+        recreate=args.recreate,
+        create_indexes=is_server,
+    )
+    print(f"Collection '{lookalike['collection']}' ({lookalike['model']}) holds {total} items.")
 
 
 if __name__ == "__main__":

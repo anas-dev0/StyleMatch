@@ -237,3 +237,16 @@ only a new linear head (cannot change what the image tower looks at).
   > _pending_
 - What would overfitting look like here?
   > _pending_
+
+## App: "More like this" with E1b [NEW]
+- **What:** each result in the app gets a "More like this" button. It calls
+  `GET /similar/{article_id}`, which takes that item's E1b vector from Qdrant and returns the
+  closest other E1b vectors. No model runs for this: all vectors were computed on Kaggle.
+- **Why only there:** E1b changed only the *image* tower, and it was scored only on
+  photo-to-photo search. Text search pairs the text tower with image vectors; that pairing was
+  trained together in the original FashionCLIP, not with E1b. So text search keeps the original
+  vectors (D37).
+- **Two collections:** `fashion_items` (original, for text) and `fashion_items_e1b` (E1b, for
+  look-alikes). Same ids, same item fields, different vectors.
+- **Rejected:** swapping E1b into text search (untested), named vectors in one collection
+  (needs rebuilding the existing collection), photo upload (needs the model on the laptop).
